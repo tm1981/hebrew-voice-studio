@@ -223,13 +223,16 @@ _HOUR_WORDS = {"שעה", "השעה", "בשעה", "לשעה", "משעה", "מהש
 _NOT_CONSTRUCT = {"אני", "אחרי", "לפני", "כדי", "בלי", "אולי", "מתי", "שלי", "עלי", "אלי", "אצלי", "בשבילי", "איתי",
                   "שני", "שלישי", "רביעי", "חמישי", "שישי", "שביעי", "שמיני", "תשיעי", "עשירי", "ראשי", "כללי",
                   "מדי", "לגבי", "כלפי", "בידי", "לפי", "אפילו", "ואני", "כי", "מי", "די", "חצי", "שתי", "אחי", "אתי", "לי", "בי",
-                  "אחרי", "שלפני", "שאחרי", "ולפני", "ואחרי", "אזי", "כלי", "פרי", "שבי", "רבי"}
+                  "אחרי", "שלפני", "שאחרי", "ולפני", "ואחרי", "אזי", "כלי", "פרי", "שבי", "רבי",
+                  "קיי", "איי", "וואי"}  # letter names: "4K" is "ארבע קיי"
 _WORD_EDGES = ".,:;!?\"'()[]-–—"
 _library_integer = num2words.expand_integer
 
 
 def _construct_plural_next(next_words: list[str]) -> bool:
     word = next_words[0].strip(_WORD_EDGES) if next_words else ""
+    if len(word) >= 4 and word.endswith("תי"):
+        return False  # "ונסעתי", "קניתי": a verb, not a noun
     return len(word) >= 3 and word.endswith("י") and word not in _NOT_CONSTRUCT and not re.search(r"[^א-ת]", word)
 
 
@@ -452,11 +455,54 @@ def _expand_list_item(m: re.Match) -> str:
     return f"{number}: {item}" + ("" if item[-1] in ".!?؟…:;," else ".")
 
 
+# --- Units after a number in Hebrew ("16GB", "3.5 GHz", "5km"): the number was read and the unit left
+# glued to it, unread ("שש עשרהGB"). The unit is written as its Hebrew name, apart from the number.
+HEBREW_UNITS = {
+    "GB": "ג'יגה-בייט", "MB": "מגה-בייט", "KB": "קילו-בייט", "TB": "טרה-בייט",
+    "GHz": "ג'יגה-הרץ", "MHz": "מגה-הרץ", "kHz": "קילו-הרץ", "Hz": "הרץ",
+    "Gbps": "ג'יגה-ביט לשנייה", "Mbps": "מגה-ביט לשנייה", "Kbps": "קילו-ביט לשנייה", "kbps": "קילו-ביט לשנייה",
+    "km": "קילומטר", "cm": "סנטימטר", "mm": "מילימטר", "m": "מטר",
+    "kg": "קילוגרם", "mg": "מיליגרם", "g": "גרם", "ml": "מיליליטר",
+    "kWh": "קילו-ואט שעה", "kW": "קילו-ואט", "W": "ואט", "V": "וולט", "mAh": "מילי-אמפר שעה",
+    "MP": "מגה-פיקסל", "px": "פיקסלים", "fps": "פריימים לשנייה", "G": "ג'י", "K": "קיי",
+}
+_NOT_COUNTED = {"G", "K", "px", "fps"}  # "2G" is a name, not two of something
+_HEBREW_UNIT = re.compile(
+    rf"(?<![\w.,:/])(?:([{PREFIXES}]{{1,3}})-)?(\d+(?:\.\d+)?)( ?)"
+    rf"({'|'.join(sorted(HEBREW_UNITS, key=len, reverse=True))})(?![A-Za-z\d])"
+)
+
+
+def _expand_hebrew_unit(m: re.Match) -> str:
+    prefix, number, space, unit = m.group(1) or "", m.group(2), m.group(3), m.group(4)
+    if (space and len(unit) == 1) or _english_around(m.string, m.start(2)):
+        return m.group(0)  # "כיתה 5 G"; in English the unit stays as written
+    name = HEBREW_UNITS[unit]
+    if unit not in _NOT_COUNTED:  # the units are masculine: "טרה-בייט אחד", "שני טרה-בייט"
+        if number == "1":
+            return f"{prefix}{name} אחד"
+        if number == "2":
+            return f"{prefix}שני {name}"
+    if "." in number:  # put into words here: left as digits, "ב-3.5" is later taken for a date (3 May)
+        whole, fraction = number.split(".")
+        said = num2words.normalize_numbers
+        if fraction == "5":
+            words = "חצי" if whole == "0" else f"{said(whole)} וחצי"
+        else:
+            words = f"{said(whole)} נקודה {' '.join(said(d) for d in fraction) if fraction[0] == '0' else said(fraction)}"
+        return f"{prefix}{words} {name}"
+    return f"{prefix + '-' if prefix else ''}{number} {name}"
+
+
 def _split_glued_number(m: re.Match) -> str:
-    """"16GB" -> "16 GB", so the number gets read; only in English, "1990s" -> "nineteen nineties"."""
+    """"16GB" -> "16 GB", so the number gets read; only in English, "1990s" -> "nineteen nineties".
+    In Hebrew the parts are set apart too, capital letters as their names: "A4" -> "איי 4"."""
     word = m.group(0)
-    if _ORDINAL.fullmatch(word) or not _english_around(m.string, m.start()):
+    if _ORDINAL.fullmatch(word):
         return word
+    if not _english_around(m.string, m.start()):
+        return " ".join("-".join(LETTER_NAMES[c] for c in part) if part.isupper() and len(part) <= 5 else part
+                        for part in _GLUED_PARTS.findall(word))
     decade = _DECADE.fullmatch(word)
     if decade:
         if decade.group(1) in ROUND_PLURAL:
@@ -530,6 +576,7 @@ def normalize(text: str) -> str:
     text = _YEAR_RANGE.sub(_expand_year_range, text)
     text = _ARABIC_DATE.sub(_expand_arabic_date, text)
     text = _ARABIC_NUMBER.sub(_expand_arabic_number, text)
+    text = _HEBREW_UNIT.sub(_expand_hebrew_unit, text)
     text = _ACRONYM.sub(_expand_acronym, text)
     text = _GLUED_NUMBER.sub(_split_glued_number, text)
     text = _ENGLISH_DATE.sub(_expand_english_date, text)
