@@ -416,7 +416,9 @@ class ChatterboxEngine(OnDemand):
         self.model = None
         self.voices = dict.fromkeys(self.voices)  # the conditionals are GPU tensors too
         gc.collect()
-        torch.cuda.empty_cache()
+        import gpu
+
+        gpu.empty_cache()
 
     def add_voice(self, name: str, audio_path: Path) -> None:
         cache = audio_path.with_suffix(".pt")
@@ -1249,4 +1251,6 @@ def stop_workers(engines: dict) -> None:
 
 
 def default_device() -> str:
-    return "cuda" if torch.cuda.is_available() else "cpu"
+    import gpu
+
+    return gpu.device().removesuffix(":0")  # "cuda", "mps" or "cpu"

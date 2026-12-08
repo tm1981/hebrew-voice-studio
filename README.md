@@ -268,9 +268,21 @@ saved in the web UI, then `ZONOS_URL`. Without any of them, Zonos is not used.
 
 ## macOS (Apple Silicon)
 
-The CPU engines (LightBlue, Blue 2.5, Kokoro) and the whole app run on a Mac: the web UI,
-library, long documents, the OpenAI-compatible API and the Wyoming port for Home Assistant. Tested on an M5 Pro, where
-each reads Hebrew 7 to 13 times faster than real time. The GPU engines are written for NVIDIA (CUDA) and don't start on a Mac yet.
+The whole app runs on a Mac: the web UI, library, long documents, the OpenAI-compatible API and
+the Wyoming port for Home Assistant. GPU engines run on the Mac's GPU (PyTorch's `mps`), which
+shares the system memory: the GPU memory meter and the unloading of idle engines go by the
+whole machine's memory. Tested on an M5 Pro (64 GB):
+
+| Engine | Speed (times real time) | Notes |
+|---|---|---|
+| LightBlue, Blue 2.5, Kokoro | 7 to 13x | CPU, as on Windows. |
+| Chatterbox | about 0.6x | The fast decode loop is NVIDIA-only (CUDA graphs); without graphs it's slower than the stock loop on a Mac. |
+| QwenTTS-he | about 0.45x | float32: in bfloat16 or float16 it garbles words on a Mac. The fast decode loop is NVIDIA-only. |
+| F5-TTS Hebrew | about 0.42x | float16 (1.8x faster than float32, same words). |
+| Speech-to-text | about 10x | float32: in float16 Whisper writes only "!!!!" on a Mac. |
+
+The other GPU engines haven't been tried on a Mac. Drama 3 and Breeze need NVIDIA, and
+ZONOS3-Mini and voxtream2-he are Docker-only.
 
 The envs are [uv](https://docs.astral.sh/uv/) venvs in `~/.voice-envs/<env>` instead of conda
 (set `VOICE_ENVS` to use another folder):
@@ -281,11 +293,16 @@ uv python install 3.12
 uv venv --python 3.12 ~/.voice-envs/voice
 uv pip install --python ~/.voice-envs/voice/bin/python --no-deps -r requirements/mac/voice.txt
 ~/.voice-envs/voice/bin/python tools/fetch_vendor.py
-VOICE_ENGINES=lightblue,blue25,kokoro ./start.sh
+# optional, one env each: f5 (F5-TTS Hebrew), qwentts (QwenTTS-he)
+uv venv --python 3.12 ~/.voice-envs/f5
+uv pip install --python ~/.voice-envs/f5/bin/python --no-deps -r requirements/mac/f5.txt
+VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,f5,qwen ./start.sh
 ```
 
-`start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). `requirements/mac/voice.txt`
-has the same versions as `requirements/linux/voice.txt`, with the macOS builds of torch and onnxruntime.
+`start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). The files in
+`requirements/mac/` have the same versions as those in `requirements/linux/`, with the macOS
+builds of torch and onnxruntime and no NVIDIA packages. Stop the server with Ctrl+C or `kill`:
+either stops the workers with it.
 
 ## Docker
 

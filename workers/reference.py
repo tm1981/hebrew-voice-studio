@@ -26,14 +26,19 @@ def _words(audio: np.ndarray, sample_rate: int) -> list:
 
     # Ming has to stay on transformers 4.46, which only knows the old name; 5.x only the new one
     version = tuple(int(n) for n in transformers.__version__.split(".")[:2])
-    half = {"dtype" if version >= (4, 56) else "torch_dtype": torch.float16}
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    # Whisper in float16 on mps comes out as "!!!!..." (see stt.py)
+    half = {"dtype" if version >= (4, 56) else "torch_dtype": torch.float16 if device == "cuda" else torch.float32}
     asr = pipeline("automatic-speech-recognition", "openai/whisper-large-v3-turbo",
-                   revision="41f01f3fe87f28c78e2fbf8b568835947dd65ed9", device="cuda", **half)  # a fixed version
+                   revision="41f01f3fe87f28c78e2fbf8b568835947dd65ed9", device=device, **half)  # a fixed version
     chunks = asr({"raw": audio, "sampling_rate": sample_rate}, return_timestamps="word",
                  generate_kwargs={"task": "transcribe"})["chunks"]
     del asr
     gc.collect()
-    torch.cuda.empty_cache()
+    if device == "cuda":
+        torch.cuda.empty_cache()
+    elif device == "mps":
+        torch.mps.empty_cache()
     return chunks
 
 

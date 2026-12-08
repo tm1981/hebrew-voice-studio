@@ -95,6 +95,7 @@ platformdirs==4.14.0
 pooch==1.9.0
 pre_commit==4.7.0
 protobuf==7.36.2
+psutil==7.2.2  # Mac only: gpu.py measures the shared memory with it
 pycparser==3.12
 pydantic==2.14.2
 pydantic_core==2.50.2
