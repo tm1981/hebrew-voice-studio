@@ -850,7 +850,7 @@ const STR = {
     "state.running": "in progress", "state.done": "finished", "state.failed": "failed: {err}", "state.cancelled": "stopped",
     stop: "Stop", zip: "Download all chapters (ZIP)",
     voicesHelp: "The built-in voices of every engine, plus voices you add. A voice you add is cloned by every engine that can clone.",
-    builtin: "Built-in", custom: "Your voice", use: "Use", inUse: "Selected", fast: "fast", hebrewOnly: "Hebrew only", hebrewOnlyHint: "This engine reads Hebrew only: English words in the text will come out wrong.",
+    builtin: "Built-in", custom: "Your voice", use: "Use", inUse: "Selected", fast: "fast", needsRecording: "add a recorded voice to use it", hebrewOnly: "Hebrew only", hebrewOnlyHint: "This engine reads Hebrew only: English words in the text will come out wrong.",
     oneLanguage: "Hebrew or English", oneLanguageHint: "Each sentence should be all Hebrew or all English: English words inside a Hebrew sentence will come out wrong. The first English sentence downloads a second model and takes longer.",
     arabicHint: "This text has Arabic, which only Chatterbox has been tested with.", noHebrew: "English only", noHebrewHint: "Reads English only: Hebrew text comes out as nonsense. A recording of a Hebrew speaker still works as the voice. The first reading with a recorded voice takes longer, while Whisper writes down its words.",
     englishOnly: "English first", englishOnlyHint: "Made for English. It reads Hebrew with an English accent and sometimes drops or adds words; 7B with a recording of a Hebrew speaker does this best. Don't add niqqud. Its first reading loads the model, which takes a minute or more.",
@@ -1062,7 +1062,7 @@ const STR = {
     "state.running": "בעבודה", "state.done": "הסתיים", "state.failed": "נכשל: {err}", "state.cancelled": "נעצר",
     stop: "עצירה", zip: "הורדת כל הפרקים (ZIP)",
     voicesHelp: "הקולות המובנים של כל מנוע, וגם קולות שהוספתם. קול שתוסיפו ישובט בכל מנוע שיודע לשבט קול.",
-    builtin: "מובנה", custom: "קול שלך", use: "בחירה", inUse: "נבחר", fast: "מהיר", hebrewOnly: "עברית בלבד", hebrewOnlyHint: "המנוע הזה קורא עברית בלבד: מילים באנגלית בטקסט ייצאו משובשות.",
+    builtin: "מובנה", custom: "קול שלך", use: "בחירה", inUse: "נבחר", fast: "מהיר", needsRecording: "צריך להוסיף קול מוקלט", hebrewOnly: "עברית בלבד", hebrewOnlyHint: "המנוע הזה קורא עברית בלבד: מילים באנגלית בטקסט ייצאו משובשות.",
     oneLanguage: "עברית או אנגלית", oneLanguageHint: "כל משפט צריך להיות כולו בעברית או כולו באנגלית: מילים באנגלית בתוך משפט בעברית ייצאו משובשות. המשפט הראשון באנגלית מוריד מודל נוסף ולוקח יותר זמן.",
     arabicHint: "בטקסט יש ערבית, שנבדקה רק עם Chatterbox.", noHebrew: "אנגלית בלבד", noHebrewHint: "קורא אנגלית בלבד: טקסט בעברית יוצא חסר פשר. הקלטה של דובר עברית עדיין עובדת כקול. ההקראה הראשונה עם קול מוקלט לוקחת יותר זמן, כי Whisper כותב את המילים שלו.",
     englishOnly: "בעיקר אנגלית", englishOnlyHint: "נבנה לאנגלית. הוא קורא עברית במבטא אנגלי ולפעמים משמיט או מוסיף מילים; הכי טוב עם 7B והקלטה של דובר עברית. בלי ניקוד. ההקראה הראשונה טוענת את המודל, וזה לוקח דקה או יותר.",
@@ -1269,7 +1269,7 @@ function renderHealth() {
   $("dot").className = "dot " + (health ? "ok" : "down");
   $("device").textContent = health ? t("ready", { gpu: health.gpu || health.device }) : t("serverDown");
 }
-api("/health").then(r => r.json()).then(h => { health = h; renderHealth(); })
+api("/health").then(r => r.json()).then(h => { health = h; renderHealth(); renderEngineSel(); })
   .catch(() => { health = false; renderHealth(); });
 
 // The GPU meter in the top bar. It waits while the tab is hidden and shows nothing without a GPU.
@@ -1892,12 +1892,24 @@ const engineLabel = (v) => FAST_ENGINES.has(v.engine) ? `${v.engine_label} (${t(
   : v.english_only ? `${v.engine_label} (${t("englishOnly")})`
   : v.no_hebrew ? `${v.engine_label} (${t("noHebrew")})` : (v.engine_label || v.engine);
 const engines = () => [...new Set(voices.map(v => v.engine))];
+// Engines that read only with recorded voices (ZONOS3-Mini, and Higgs and F5 without presets) have
+// none until one is added. They are listed, not choosable, so it's clear they are there.
+const voicelessEngines = () => Object.keys(health?.engines || {}).filter(e => !voices.some(v => v.engine === e));
+function renderEngineSel() {
+  engineSel.innerHTML = "";
+  for (const engine of engines()) engineSel.append(new Option(engineLabel(voices.find(v => v.engine === engine)), engine));
+  for (const engine of voicelessEngines()) {
+    const option = new Option(`${health.engines[engine].label} (${t("needsRecording")})`, engine);
+    option.disabled = true;
+    engineSel.append(option);
+  }
+  if (voiceSel.value) engineSel.value = selectedVoice().engine;
+}
 
 function renderVoices(list, select) {
   voices = list;
   const keep = select ?? voiceSel.value ?? storage.get("kol-voice");
-  engineSel.innerHTML = "";
-  for (const engine of engines()) engineSel.append(new Option(engineLabel(voices.find(v => v.engine === engine)), engine));
+  renderEngineSel();
   const ids = voices.map(v => v.id), saved = storage.get("kol-voice");
   chooseVoice(ids.includes(keep) ? keep : ids.includes(saved) ? saved : ids.includes("lightblue/noa") ? "lightblue/noa" : ids[0]);
   onVoiceChange();
