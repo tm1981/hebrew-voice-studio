@@ -18,7 +18,10 @@ from paths import MODELS_DIR
 SOURCES = {
     "blue-onnx-v2": ("hf", "notmax123/blue-onnx-v2@cd1093eaa920136e7a727dfb92d5f7879039e587", None, "blue-onnx-v2"),
     "bluetts-2.5": ("hf", "notmax123/BlueTTS2.5-onnx@95feb5d0cbfc8e5a95bffb067d03537cbf35be3e", None, "bluetts-2.5"),
-    "blue-codec": ("hf", "notmax123/blue-codec@b75ba367563df95792ce18fea937f2da27663480", ["model.safetensors", "README.md"], "blue-codec"),
+    # Tag v3.0.0: its top-level model.safetensors is the BlueCodec 1.5M that BlueTTS 2.5 was
+    # exported with (the earlier pin, b75ba36, was removed when the history was rewritten).
+    # Later commits replace that file with the BlueV3 codec, whose latents Blue 2.5 can't use.
+    "blue-codec": ("hf", "notmax123/blue-codec@bb44c859e1467a076b2ad42f7947578eec023240", ["model.safetensors", "README.md"], "blue-codec"),
     "renikud-plus": ("hf", "notmax123/RenikudPlus@679c56ca449d41873fb8ff7711ddf7563d28198f", ["model.onnx"], "renikud-plus"),
     "kokoro-hebrew": ("hf", "thewh1teagle/kokoro-hebrew-nc@07e2334fc252d7965cb8dbd503bf7565bad71228", None, "kokoro-hebrew"),
     "phonikud": ("hf", "thewh1teagle/phonikud-onnx@b806189fe1fc0085b1012b7560ffb5e8ecfd72a2", ["phonikud-1.0.int8.onnx"], "kokoro-hebrew"),
