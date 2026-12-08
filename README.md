@@ -27,7 +27,7 @@ a cloud service.
 | **Ming-3.0-tts** (inclusionAI, 0.5B) | GPU, worker process (env `ming`) | emma, george, charlotte | yes | **English only:** Hebrew text comes out as nonsense, though a recording of a Hebrew speaker works as the voice. About real time, 3.7 GB of GPU memory, 44 kHz. |
 | **Fish Audio Drama 3** (35B, 4-bit weights) | GPU, worker process (env `drama`) | a random voice | yes | Reads Hebrew and English. Very good English; in Hebrew 5 of 60 test readings had words added or dropped and 23 had a misheard word. About 1.5x real time, up to 21 GB of GPU memory, 44 kHz. The first start downloads about 40 GB. |
 | **Breeze TTS 2 / Fast** (BreezeBlue) | GPU, worker process (env `breeze`) | a random voice, a new one for each sentence | yes | **English only**, like Ming. The normal mode takes about 2.5 s per second of audio and 9.2 GB of GPU memory; Fast about 3x real time and 16 to 19 GB. Can follow a written description of the voice. |
-| **ZONOS3-Mini** (Zyphra, 800M) | GPU, **Docker image only** (its C++ server is built there) | none: recorded voices only | yes | Reads Hebrew well with a voice recorded in Hebrew (1 of 30 test readings had words added or dropped); its own English voices babble in Hebrew, so they aren't offered. About 7x real time, 3.4 GB of GPU memory, 44 kHz. |
+| **ZONOS3-Mini** (Zyphra, 800M) | GPU, **Docker image or Mac** (its C++ server is built there, or [on the Mac](#macos-apple-silicon)) | none: recorded voices only | yes | Reads Hebrew well with a voice recorded in Hebrew (1 of 30 test readings had words added or dropped); its own English voices babble in Hebrew, so they aren't offered. About 7x real time, 3.4 GB of GPU memory, 44 kHz. |
 | **voxtream2-he** (flowty1, 0.5B) | GPU, **Docker image only** (env `voxtream`) | none: recorded voices only | yes | A Hebrew fine-tune of the streaming model Voxtream 2. About 4x real time, 2.5 GB. Its own page says the output is not always stable; the recording is cleaned first (Sidon), which removed the errors and the background sound in testing. |
 | **Zonos-Hebrew** | GPU, Docker on another machine | default | yes | Optional, off by default. Hebrew only; has emotions. |
 
@@ -71,7 +71,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 | `drama` | Fish Audio Drama 3 |
 | `breeze` | Breeze TTS 2 |
 | `breezefast` | Breeze TTS 2 Fast |
-| `zonos3` | ZONOS3-Mini (Docker image only) |
+| `zonos3` | ZONOS3-Mini (Docker image, or a Mac) |
 | `voxtream` | voxtream2-he (Docker image only) |
 | `zonos` | Zonos-Hebrew (also needs `ZONOS_URL`) |
 
@@ -280,9 +280,14 @@ whole machine's memory. Tested on an M5 Pro (64 GB):
 | QwenTTS-he | about 0.45x | float32: in bfloat16 or float16 it garbles words on a Mac. The fast decode loop is NVIDIA-only. |
 | F5-TTS Hebrew | about 0.42x | float16 (1.8x faster than float32, same words). |
 | Speech-to-text | about 10x | float32: in float16 Whisper writes only "!!!!" on a Mac. |
+| ZONOS3-Mini | about 2.9x | Its C++ server built with Metal (below). 4 of 4 test sentences read right. |
+| OmniVoice | about 2.2x (1.1x with a recorded voice) | float16, as on NVIDIA: float32 misreads the same words and is 1.5x slower. |
+| Higgs | about 0.7x | bfloat16, as on NVIDIA. 4 of 4 read word for word. Compiling adds about a minute to loading for 13% more speed. |
+| VibeVoice 1.5B | about 0.3x | float32: in bfloat16 it babbles on a Mac. English test sentences. |
+| VibeVoice 7B | about 0.14x | float32, which takes about 30 GB of the shared memory. 4 of 4 read right. |
 
-The other GPU engines haven't been tried on a Mac. Drama 3 and Breeze need NVIDIA, and
-ZONOS3-Mini and voxtream2-he are Docker-only.
+Magpie, Ming, Drama 3, Breeze and voxtream2-he haven't been tried on a Mac (Drama 3 and Breeze
+need NVIDIA).
 
 The envs are [uv](https://docs.astral.sh/uv/) venvs in `~/.voice-envs/<env>` instead of conda
 (set `VOICE_ENVS` to use another folder):
@@ -293,10 +298,14 @@ uv python install 3.12
 uv venv --python 3.12 ~/.voice-envs/voice
 uv pip install --python ~/.voice-envs/voice/bin/python --no-deps -r requirements/mac/voice.txt
 ~/.voice-envs/voice/bin/python tools/fetch_vendor.py
-# optional, one env each: f5 (F5-TTS Hebrew), qwentts (QwenTTS-he)
+# optional, one env per engine group, e.g. f5 (F5-TTS Hebrew):
 uv venv --python 3.12 ~/.voice-envs/f5
 uv pip install --python ~/.voice-envs/f5/bin/python --no-deps -r requirements/mac/f5.txt
-VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,f5,qwen ./start.sh
+# the same for qwentts (QwenTTS-he), omnivoice (OmniVoice and VibeVoice) and higgs (Higgs)
+# ZONOS3-Mini: build its server (needs Xcode, about two minutes) and ffmpeg, which reads your recordings
+brew install ffmpeg
+tools/build_zonos3_mac.sh
+VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,f5,qwen,omnivoice,higgs,vibevoice,zonos3 ./start.sh
 ```
 
 `start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). The files in

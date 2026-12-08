@@ -1,7 +1,8 @@
-"""ZONOS3-Mini worker (runs in the server's own env; Linux only).
+"""ZONOS3-Mini worker (runs in the server's own env; Linux and macOS).
 
 Zyphra's small text-to-speech model (800M parameters, Apache-2.0), through its C++/ggml server
-built with CUDA in the Docker image (/opt/zonos3). This worker starts that server on a free
+built with CUDA in the Docker image (/opt/zonos3), or with Metal on a Mac by
+tools/build_zonos3_mac.sh (start.sh sets ZONOS3_SERVER). This worker starts that server on a free
 local port and passes requests on. The model's PyTorch server needs kernels that only exist for
 some GPUs, so the portable ggml build with the quantized weights is what runs here: about 7x
 real time and about 3.4 GB of GPU memory on an RTX 5090.
@@ -25,6 +26,7 @@ import signal
 import site
 import socket
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -50,6 +52,16 @@ def die_with_parent() -> None:
     ctypes.CDLL("libc.so.6").prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
 
 
+def start_server(args: list[str], env: dict) -> subprocess.Popen:
+    if sys.platform == "linux":
+        return subprocess.Popen(args, preexec_fn=die_with_parent, env=env)
+    # macOS has no PR_SET_PDEATHSIG: a shell runs the server (its exit code is the server's) with a
+    # watcher beside it that stops the server once this worker is gone.
+    watch = f'"$@" & s=$!; (while kill -0 {os.getpid()} 2>/dev/null; do sleep 1; done; kill $s 2>/dev/null) & ' \
+            'w=$!; wait $s; code=$?; kill $w 2>/dev/null; exit $code'
+    return subprocess.Popen(["/bin/sh", "-c", watch, "zonos3", *args], env=env)
+
+
 class Zonos3Backend:
     native_speed = True
     custom_voices = True
@@ -69,8 +81,8 @@ class Zonos3Backend:
         # The server's CUDA libraries are the nvidia-* wheels of this env (the image has no CUDA
         # toolkit); its own ggml libraries sit beside it.
         libs = [str(SERVER.parent), *(str(p) for folder in site.getsitepackages() for p in Path(folder, "nvidia").glob("*/lib"))]
-        self.process = subprocess.Popen([str(SERVER), model, "--gpu", "--port", str(port)], preexec_fn=die_with_parent,
-                                        env={**os.environ, "LD_LIBRARY_PATH": ":".join(libs)})
+        self.process = start_server([str(SERVER), model, "--gpu", "--port", str(port)],
+                                    {**os.environ, "LD_LIBRARY_PATH": ":".join(libs)})
         atexit.register(self.process.kill)
         deadline = time.monotonic() + 600  # the first start warms up the model, about a minute
         while True:

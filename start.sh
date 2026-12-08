@@ -8,4 +8,6 @@ cd "$(dirname "$0")" || exit 1
 export VOICE_ENVS="${VOICE_ENVS:-$HOME/.voice-envs}"
 # Ops the Metal (mps) backend lacks run on the CPU instead of failing
 export PYTORCH_ENABLE_MPS_FALLBACK=1
+# ZONOS3-Mini's server, built by tools/build_zonos3_mac.sh
+export ZONOS3_SERVER="${ZONOS3_SERVER:-$VOICE_ENVS/zonos3/zonos3-server}"
 exec "$VOICE_ENVS/voice/bin/python" -X utf8 server.py --host 0.0.0.0 "$@"

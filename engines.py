@@ -1170,14 +1170,14 @@ WORKERS = [
     # One process each: fast holds about twice the GPU memory for about 7 times the speed
     ("breeze", "Breeze TTS 2", "breeze", "breeze_worker.py", 30, 1800),
     ("breezefast", "Breeze TTS 2 Fast", "breeze", "breeze_worker.py --fast", 31, 1800),
-    # Its C++ server is built in the Docker image only (ZONOS3_SERVER); the worker itself needs nothing
-    # the server's env doesn't have
+    # Its C++ server is built in the Docker image, or on a Mac by tools/build_zonos3_mac.sh
+    # (ZONOS3_SERVER); the worker itself needs nothing the server's env doesn't have
     ("zonos3", "ZONOS3-Mini", "voice", "zonos3_worker.py", 32, 900),
     ("voxtream", "voxtream2-he", "voxtream", "voxtream_worker.py", 33, 900),
 ]
 ZONOS3_SERVER = Path(os.environ.get("ZONOS3_SERVER", "/opt/zonos3/zonos3-server"))
-# Engines that only exist in the Docker image: left out quietly where what they need is missing
-# (on Windows), instead of a warning at every start.
+# Engines that only exist in the Docker image (and ZONOS3-Mini on a Mac where it was built): left
+# out quietly where what they need is missing (on Windows), instead of a warning at every start.
 WORKER_NEEDS = {"zonos3": ZONOS3_SERVER, "voxtream": ENVS_DIR / "voxtream"}
 # What each worker's /info says, for listing it while it's unloaded (see the worker's own voices).
 HIGGS_PRESETS = ROOT / "models" / "higgs-voices"  # optional, see the README

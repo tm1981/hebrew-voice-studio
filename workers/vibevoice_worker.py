@@ -20,6 +20,14 @@ import torch
 
 from worker_common import serve
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import gpu  # noqa: E402
+
+DEVICE = gpu.device()
+# bfloat16 on a Mac (mps) babbles: 4 of 4 English test sentences misread, one running on to 208 s.
+# float32 read all 4 right.
+DTYPE = torch.bfloat16 if DEVICE.startswith("cuda") else torch.float32
+
 MODELS = {
     "1.5b": ("vibevoice/VibeVoice-1.5B-hf", "d4cd82eb4371bf3e3d088e1ea7fa4eefb60449bf"),
     "7b": ("vibevoice/VibeVoice-7B-hf", "aae5684b9755da90bb1c75417a9bca4454dab418"),
@@ -59,7 +67,7 @@ class VibeVoiceBackend:
         print(f"Loading {self.repo}...", flush=True)
         self.processor = AutoProcessor.from_pretrained(self.repo, revision=self.revision)
         self.model = AutoModelForTextToWaveform.from_pretrained(self.repo, revision=self.revision,
-                                                                dtype=torch.bfloat16, device_map="cuda:0")
+                                                                dtype=DTYPE, device_map=DEVICE)
         # Microsoft's demo uses the SDE solver, Transformers' default isn't it, and that default
         # adds a bed of sound. Takes with a raised floor between words, same text and seeds:
         # 1.5B 29/36 -> 12/36, 7B 28/36 -> 9/36. Same speed.
