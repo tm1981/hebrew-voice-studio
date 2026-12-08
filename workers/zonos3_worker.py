@@ -22,6 +22,7 @@ import ctypes
 import io
 import json
 import os
+import secrets
 import signal
 import site
 import socket
@@ -68,8 +69,11 @@ class Zonos3Backend:
     sample_rate = 44100
 
     def __init__(self):
-        self.voices: dict = {}
+        self.voices: dict = {}  # name -> the recording, base64
+        self.speaker_ids: dict = {}  # name -> the server's id for it
         self.builtin_voices: set = set()
+        # The server keeps uploaded speakers per session, in memory, for as long as it runs.
+        self.session = secrets.token_hex(16)
 
     def load(self):
         print("Loading ZONOS3-Mini...", flush=True)
@@ -96,11 +100,26 @@ class Zonos3Backend:
                     raise RuntimeError("the ZONOS3 server didn't start within 10 minutes")
                 time.sleep(1)
 
+    def _post(self, path: str, body: dict) -> bytes:
+        request = urllib.request.Request(f"{self.url}{path}", json.dumps(body).encode(),
+                                         {"Content-Type": "application/json", "X-TTS-Session-ID": self.session})
+        try:
+            return urllib.request.urlopen(request, timeout=570).read()
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(e.read().decode(errors="replace")[:300])
+
+    # A recording sent with every sentence is decoded (ffmpeg) and turned into a speaker embedding
+    # every time: on an M5 Pro 1.55 s of the 1.85 s a sentence took (2.7x real time). Uploaded once
+    # as a cached speaker, its embedding is made on first use and kept: 0.29 s (17x), and the same
+    # audio sample for sample. (Its exported embedding sent back as a .npy file changes the voice.)
     def add_voice(self, name: str, path: Path):
         self.voices[name] = base64.b64encode(Path(path).read_bytes()).decode()
+        self.speaker_ids[name] = json.loads(self._post("/v2/speakers", {"speaker_audio_base64": self.voices[name], "label": name}))["id"]
 
     def remove_voice(self, name: str):
+        # The server has no way to delete a cached speaker; it is dropped when the worker stops.
         self.voices.pop(name, None)
+        self.speaker_ids.pop(name, None)
 
     def synthesize(self, text: str, voice: str, speed: float, seed=None, **_):
         # The model stops right on the last sound, so a reading's end is clipped: 14 of 15 test
@@ -109,15 +128,11 @@ class Zonos3Backend:
         # less; blank lines after the text did best (7 and 11 of 15, fewest Whisper errors).
         # The short fade takes the click off what is left.
         body = {"text": text.rstrip() + "\n\n", "stream": False, "format": "wav", "fade_out_ms": 40,
-                "speaker_audio_base64": self.voices[voice], "speaker_mode": "embedding",
+                "speaker_embedding_id": self.speaker_ids[voice], "speaker_mode": "embedding",
                 "condition_values": {"speaking_rate": min(max(RATE * speed, MIN_RATE), MAX_RATE)}}
         if seed is not None:
             body["seed"] = seed
-        request = urllib.request.Request(f"{self.url}/v2/generate", json.dumps(body).encode(), {"Content-Type": "application/json"})
-        try:
-            data = urllib.request.urlopen(request, timeout=570).read()
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(e.read().decode(errors="replace")[:300])
+        data = self._post("/v2/generate", body)
         audio, self.sample_rate = sf.read(io.BytesIO(data), dtype="float32")
         return audio
 

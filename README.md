@@ -280,7 +280,7 @@ whole machine's memory. Tested on an M5 Pro (64 GB):
 | QwenTTS-he | about 0.45x | float32: in bfloat16 or float16 it garbles words on a Mac. The fast decode loop is NVIDIA-only. |
 | F5-TTS Hebrew | about 0.42x | float16 (1.8x faster than float32, same words). |
 | Speech-to-text | about 10x | float32: in float16 Whisper writes only "!!!!" on a Mac. |
-| ZONOS3-Mini | about 2.9x | Its C++ server built with Metal (below). 4 of 4 test sentences read right. |
+| ZONOS3-Mini | about 17x | Its C++ server built with Metal (below). 4 of 4 test sentences read right. |
 | OmniVoice | about 2.2x (1.1x with a recorded voice) | float16, as on NVIDIA: float32 misreads the same words and is 1.5x slower. |
 | Higgs | about 0.7x | bfloat16, as on NVIDIA. 4 of 4 read word for word. Compiling adds about a minute to loading for 13% more speed. |
 | VibeVoice 1.5B | about 0.3x | float32: in bfloat16 it babbles on a Mac. English test sentences. |
