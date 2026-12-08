@@ -86,7 +86,8 @@ image as it is. The only things outside it are the conda environments themselves
 ## Requirements
 
 - Windows 10/11 (developed and tested on Windows 11). Linux should work for everything
-  except the `.bat` files, but is untested.
+  except the `.bat` files, but is untested. On a Mac, the CPU engines run: see
+  [macOS](#macos-apple-silicon).
 - An NVIDIA GPU for Chatterbox, OmniVoice, Higgs, QwenTTS-he, Magpie and F5-TTS: about 23 GB
   with all of them loaded. Tested on an RTX 5090 (32 GB), which needs the CUDA 12.8 build of PyTorch.
   LightBlue, Blue 2.5 and Kokoro run on the CPU.
@@ -264,6 +265,27 @@ drops it again.
 Instead of the web UI you can also use the `ZONOS_URL` environment variable, or
 `start.bat --zonos-url <address>` for one run. The order is: `--zonos-url`, then the address
 saved in the web UI, then `ZONOS_URL`. Without any of them, Zonos is not used.
+
+## macOS (Apple Silicon)
+
+The CPU engines (LightBlue, Blue 2.5, Kokoro) and the whole app run on a Mac: the web UI,
+library, long documents, the OpenAI-compatible API and the Wyoming port for Home Assistant. Tested on an M5 Pro, where
+each reads Hebrew 7 to 13 times faster than real time. The GPU engines are written for NVIDIA (CUDA) and don't start on a Mac yet.
+
+The envs are [uv](https://docs.astral.sh/uv/) venvs in `~/.voice-envs/<env>` instead of conda
+(set `VOICE_ENVS` to use another folder):
+
+```bash
+brew install uv
+uv python install 3.12
+uv venv --python 3.12 ~/.voice-envs/voice
+uv pip install --python ~/.voice-envs/voice/bin/python --no-deps -r requirements/mac/voice.txt
+~/.voice-envs/voice/bin/python tools/fetch_vendor.py
+VOICE_ENGINES=lightblue,blue25,kokoro ./start.sh
+```
+
+`start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). `requirements/mac/voice.txt`
+has the same versions as `requirements/linux/voice.txt`, with the macOS builds of torch and onnxruntime.
 
 ## Docker
 

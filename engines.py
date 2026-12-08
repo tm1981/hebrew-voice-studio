@@ -54,8 +54,9 @@ LANG_TAG = re.compile(r"<[a-z]{2}>")
 # in English sentences as English words, so they join the run.
 LATIN_RUN = re.compile(r"[A-Za-z][\w'’\-]*(?:[ \t,:\-]+[A-Za-z][\w'’\-]*)*")
 # Each worker's Python env: <VOICE_ENVS>/<env>, conda's envs folder by default (the Docker
-# image sets VOICE_ENVS=/opt/envs).
-ENVS_DIR = Path(os.environ.get("VOICE_ENVS") or Path.home() / ".conda" / "envs")
+# image sets VOICE_ENVS=/opt/envs). On macOS the envs are uv venvs in ~/.voice-envs (see start.sh).
+ENVS_DIR = Path(os.environ.get("VOICE_ENVS")
+                or Path.home() / (".voice-envs" if sys.platform == "darwin" else ".conda/envs"))
 
 
 PREPARED_DIR = VOICES_DIR / ".cache"
