@@ -1,2 +1,4 @@
 # Shell scripts run in Linux (WSL, Docker): never check them out with Windows line endings.
 *.sh text eol=lf
+# A patch with Windows line endings does not apply to the Linux sources in the image build.
+*.patch text eol=lf
