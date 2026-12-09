@@ -262,6 +262,12 @@ def text(key: str, default: str = "", limit: int = 300) -> dict:
 SEED = {"key": "seed", "type": "seed", "default": None}  # None: random (or the engine's fixed seed)
 
 
+# F5 on a Mac: almost all its time is the flow model's steps, and 16 read like 32 at twice the speed
+# (M5 Pro, 12 sentences x 2 seeds, Whisper: 17 of 24 word for word with either, 10 word errors vs 8;
+# 0.85x vs 0.42x real time). NVIDIA keeps the 32 it was tested with.
+F5_STEPS = 16 if sys.platform == "darwin" else 32
+
+
 def clean_options(specs: list[dict], values: dict) -> dict:
     """Every spec's value: from `values` when valid (clamped, cast), else the default."""
     out = {}
@@ -872,7 +878,7 @@ WORKER_OPTIONS = {
     # temperature: the checkpoint's own 0.6
     "magpie": [rng("temperature", 0.6, 0.1, 1.5, 0.05), rng("top_k", 80, 1, 200, 1),
                rng("guidance", 2.5, 1.0, 5.0, 0.1), SEED],
-    "f5": [rng("steps", 32, 16, 64, 4), rng("guidance", 2.0, 1.0, 3.0, 0.1), rng("sway", -1.0, -1.0, -0.5, 0.1), SEED],
+    "f5": [rng("steps", F5_STEPS, 16, 64, 4), rng("guidance", 2.0, 1.0, 3.0, 0.1), rng("sway", -1.0, -1.0, -0.5, 0.1), SEED],
     "vibevoice": [rng("guidance", 1.3, 1.0, 1.4, 0.05), rng("steps", 10, 5, 30, 1), SEED, toggle("retake", True)],
     # Ming: direction only works with a recorded voice, and the effect is weak in testing
     "ming": [rng("guidance", 2.0, 1.0, 4.0, 0.1), rng("temperature", 0.0, 0.0, 1.0, 0.1), text("direction"), SEED],

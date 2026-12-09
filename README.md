@@ -278,7 +278,7 @@ whole machine's memory. Tested on an M5 Pro (64 GB):
 | LightBlue, Blue 2.5, Kokoro | 7 to 13x | CPU, as on Windows. |
 | Chatterbox | about 0.6x | The fast decode loop is NVIDIA-only (CUDA graphs); without graphs it's slower than the stock loop on a Mac. |
 | QwenTTS-he | about 0.45x | float32: in bfloat16 or float16 it garbles words on a Mac. The fast decode loop is NVIDIA-only. |
-| F5-TTS Hebrew | about 0.42x | float16 (1.8x faster than float32, same words). |
+| F5-TTS Hebrew | about 0.85x | float16 (1.8x faster than float32, same words), and 16 steps by default instead of 32: twice as fast, and Whisper heard almost the same words (Steps in the Advanced panel). |
 | Speech-to-text | about 10x | float32: in float16 Whisper writes only "!!!!" on a Mac. |
 | ZONOS3-Mini | about 17x | Its C++ server built with Metal (below). 4 of 4 test sentences read right. |
 | OmniVoice | about 2.2x (1.1x with a recorded voice) | float16, as on NVIDIA: float32 misreads the same words and is 1.5x slower. |
