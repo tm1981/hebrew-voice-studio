@@ -289,10 +289,11 @@ machine's memory. Tested on an M5 Pro (64 GB):
 | OmniVoice (MLX) | about 7.9x (5.4x with a recorded voice) | Through PyTorch, 2.2x and 1.1x. In 4 test sentences it misheard a few more words than PyTorch did with a recorded voice; the Denoise and Postprocess switches aren't there. |
 | Fish Audio Drama 3 (MLX) | about 1.7x | mlx-community's 4-bit build: a 24 GB download, up to 26 GB of memory, about 15 s to load. 2 of 4 test sentences word for word, 2 with one misheard word. Not available through PyTorch on a Mac. |
 | Higgs | about 0.7x | bfloat16, as on NVIDIA. 4 of 4 read word for word. Compiling adds about a minute to loading for 13% more speed. |
+| Magpie-TTS Hebrew | about 0.5x | On the CPU: the Mac's GPU was slower (0.39x), since each step runs many tiny operations. 12 of 12 test sentences word for word (Whisper wrote one number as digits). English words inside Hebrew work ("WhatsApp"; "iPhone" came out as "afon"). |
 | VibeVoice 1.5B | about 0.3x | float32: in bfloat16 it babbles on a Mac. English test sentences. |
 | VibeVoice 7B | about 0.14x | float32, which takes about 30 GB of the shared memory. 4 of 4 read right. |
 
-Magpie, Ming, Breeze and voxtream2-he haven't been tried on a Mac (Breeze needs NVIDIA).
+Ming, Breeze and voxtream2-he haven't been tried on a Mac (Breeze needs NVIDIA).
 
 The envs are [uv](https://docs.astral.sh/uv/) venvs in `~/.voice-envs/<env>` instead of conda
 (set `VOICE_ENVS` to use another folder):
@@ -306,14 +307,14 @@ uv pip install --python ~/.voice-envs/voice/bin/python --no-deps -r requirements
 # optional, one env per engine group, e.g. f5 (F5-TTS Hebrew):
 uv venv --python 3.12 ~/.voice-envs/f5
 uv pip install --python ~/.voice-envs/f5/bin/python --no-deps -r requirements/mac/f5.txt
-# the same for qwentts (QwenTTS-he), omnivoice (VibeVoice, and OmniVoice without mlx) and higgs (Higgs)
+# the same for qwentts (QwenTTS-he), magpie (Magpie-TTS Hebrew), omnivoice (VibeVoice, and OmniVoice without mlx) and higgs (Higgs)
 # mlx: Chatterbox, OmniVoice and Drama 3 on MLX, faster (recorded voices also use the voice env's Whisper)
 uv venv --python 3.12 ~/.voice-envs/mlx
 uv pip install --python ~/.voice-envs/mlx/bin/python --no-deps -r requirements/mac/mlx.txt
 # ZONOS3-Mini: build its server (needs Xcode, about two minutes) and ffmpeg, which reads your recordings
 brew install ffmpeg
 tools/build_zonos3_mac.sh
-VOICE_ENGINES=lightblue,blue25,bluev3,kokoro,chatterbox,f5,qwen,omnivoice,higgs,vibevoice,zonos3,drama ./start.sh
+VOICE_ENGINES=lightblue,blue25,bluev3,kokoro,chatterbox,f5,qwen,omnivoice,magpie,higgs,vibevoice,zonos3,drama ./start.sh
 ```
 
 `start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). The files in
