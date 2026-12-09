@@ -17,6 +17,7 @@ a cloud service.
 | **LightBlue** (BlueTTS v2) | CPU, in the server | adam, daniel, lily, noa | yes (rough: tone only) | Very fast; the default. Reads English inside Hebrew text. |
 | **Blue 2.5** (BlueTTS v2.5) | CPU, in the server | Female (Hebrew), Christabel, Liberty, Decker, Jason | yes (voice likeness on par with LightBlue) | Newer model by LightBlue's author (more training, 7 languages in its mix); about half LightBlue's speed. |
 | **Kokoro** Hebrew | CPU, in the server | shaul, plus heart, bella, emma, michael and their blends with Shaul | no | Fast and clear. Non-commercial license. |
+| **Piper noa** (Piper VITS, thewh1teagle) | CPU, in the server | noa | no | The fastest: about 25x real time on the CPU, 22 kHz. Trained on Hebrew made with Chatterbox, so it sounds like Chatterbox's voice. 0 of 15 test sentences wrong, 1 of 7 long ones. |
 | **Chatterbox** Multilingual | GPU, in the server | default | yes | Expression and voice-adherence controls. About 4x real time, about 4 GB. Also reads Arabic. |
 | **OmniVoice** | GPU, worker process (env `omnivoice`) | female, male | yes (good) | Started and stopped by the server. |
 | **Higgs Audio v3** (Boson AI's Higgs TTS 3, 4B) | GPU, worker process (env `higgs`) | 6 generic presets | yes (good) | About 2.5x real time. 9 of 60 test sentences had a garbled word in testing. |
@@ -37,7 +38,7 @@ and phone numbers in Arabic sentences become Arabic words. The other engines hav
 
 English words inside Hebrew text, and English-only text, are read by every engine except
 Zonos, which reads Hebrew only, and F5-TTS, which reads a sentence in Hebrew or in English but
-not a mix of both (the app marks them). Kokoro and Magpie
+not a mix of both (the app marks them). Kokoro, Piper noa and Magpie
 read English with their Hebrew voices, so with a Hebrew accent. VibeVoice is the reverse
 (marked "English first"): Hebrew comes out with an English accent and some words added or
 dropped. It does best on the 7B model with a clean recording of a Hebrew speaker, and worse with
@@ -59,6 +60,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 | `lightblue` | LightBlue |
 | `blue25` | Blue 2.5 |
 | `kokoro` | Kokoro Hebrew |
+| `piper` | Piper noa |
 | `chatterbox` | Chatterbox Multilingual |
 | `omnivoice` | OmniVoice |
 | `higgs` | Higgs Audio v3 |
@@ -89,7 +91,7 @@ image as it is. The only things outside it are the conda environments themselves
   except the `.bat` files, but is untested.
 - An NVIDIA GPU for Chatterbox, OmniVoice, Higgs, QwenTTS-he, Magpie and F5-TTS: about 23 GB
   with all of them loaded. Tested on an RTX 5090 (32 GB), which needs the CUDA 12.8 build of PyTorch.
-  LightBlue, Blue 2.5 and Kokoro run on the CPU.
+  LightBlue, Blue 2.5, Kokoro and Piper noa run on the CPU.
 - [Miniconda](https://docs.anaconda.com/miniconda/) (or Anaconda) and Git.
 - About 50 GB of disk for all models (most of it for Chatterbox, OmniVoice, Higgs,
   QwenTTS-he, Magpie and F5-TTS in `models\hf`), plus 25 GB for Drama 3 (with 40 GB free for its
@@ -464,7 +466,7 @@ being written. For quick announcements:
 
 - Tick **Keep loaded** for the GPU engine you use (Settings): it loads when the server
   starts and isn't unloaded for being idle, so announcements don't wait 10-60 seconds for a
-  model. The CPU engines (LightBlue, Blue 2.5, Kokoro) are always ready.
+  model. The CPU engines (LightBlue, Blue 2.5, Kokoro, Piper noa) are always ready.
 - Wyoming has no API key, so it lets in only the clients the HTTP API lets in without one:
   this machine and the home network (neither with `--lan-needs-key`, and never Docker's
   gateway address). To allow exactly some addresses instead, set e.g.
@@ -583,6 +585,7 @@ consent of the person whose voice it is.
 | Blue 2.5 | BlueTTS v2.5 ONNX (`notmax123/BlueTTS2.5-onnx`), same author | MIT. Its "Female (Hebrew)" voice is an in-house recording, and the author asks to check its rights before shipping it. | [model](https://huggingface.co/notmax123/BlueTTS2.5-onnx) · [code](https://github.com/maxmelichov/BlueTTS) |
 | Kokoro | Kokoro-82M fine-tuned on SASPEECH (`thewh1teagle/kokoro-hebrew-nc`, from `avris/kokoro-hebrew-saspeech`) | **Non-commercial** (SASPEECH dataset terms) | [model](https://huggingface.co/thewh1teagle/kokoro-hebrew-nc) · [original](https://huggingface.co/avris/kokoro-hebrew-saspeech) · [dataset](https://www.openslr.org/134/) |
 | Kokoro extra voices | Kokoro-82M English voice styles (`voices-v1.0.bin`) | Apache-2.0 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) · [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) |
+| Piper noa | Piper VITS voice `thewh1teagle/piper-he-noa`, fine-tuned from `en_US-ljspeech-medium` on Hebrew generated with Chatterbox. Its ONNX file is run directly; the GPL `piper-tts` package isn't used. | CC BY 4.0 | [model](https://huggingface.co/thewh1teagle/piper-he-noa) · [training code](https://github.com/thewh1teagle/piper-tts-finetune) |
 | Chatterbox | Chatterbox Multilingual (`ResembleAI/chatterbox`), by Resemble AI | MIT | [model](https://huggingface.co/ResembleAI/chatterbox) · [code](https://github.com/resemble-ai/chatterbox) |
 | OmniVoice | OmniVoice (`k2-fsa/OmniVoice`), by k2-fsa | Code Apache-2.0, model CC-BY-NC (non-commercial, from its training data); its audio tokenizer has its own license, see the model page | [model](https://huggingface.co/k2-fsa/OmniVoice) · [code](https://github.com/k2-fsa/OmniVoice) |
 | QwenTTS-he | Hebrew LoRA adapter `notmax123/QwenTTS-he-1.7B` (by Max Melichov) on Alibaba's `Qwen/Qwen3-TTS-12Hz-1.7B-Base` | Apache-2.0 (adapter and base model) | [adapter](https://huggingface.co/notmax123/QwenTTS-he-1.7B) · [base model](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) · [code](https://github.com/QwenLM/Qwen3-TTS) |
@@ -606,7 +609,7 @@ consent of the person whose voice it is.
 | Niqqud for Chatterbox | DictaBERT char menaked, ONNX export (`dicta-1.0.int8.onnx`) | CC BY 4.0 (Dicta's model) | [ONNX](https://github.com/thewh1teagle/dicta-onnx) · [original](https://huggingface.co/dicta-il/dictabert-large-char-menaked) |
 | Niqqud and phonemes for Kokoro | Phonikud (`phonikud-1.0.int8.onnx`) | No license stated; see the project | [model](https://huggingface.co/thewh1teagle/phonikud-onnx) · [code](https://github.com/thewh1teagle/phonikud) |
 | Turning a recording into a Blue 2.5 voice | BlueCodec (`notmax123/blue-codec`, `model.safetensors`), same author | MIT | [model](https://huggingface.co/notmax123/blue-codec) · [code](https://github.com/maxmelichov/blue-codec) |
-| Hebrew phonemes for LightBlue and Blue 2.5 | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
+| Hebrew phonemes for LightBlue, Blue 2.5 and Piper noa | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
 | Transcribing cloned-voice recordings for OmniVoice | Whisper large-v3 turbo (`openai/whisper-large-v3-turbo`) | MIT | [model](https://huggingface.co/openai/whisper-large-v3-turbo) |
 | Chatterbox's sample voice (`female1.wav`) | phonikud-chatterbox | No license stated; see the project | [code](https://github.com/thewh1teagle/phonikud-chatterbox) |
 

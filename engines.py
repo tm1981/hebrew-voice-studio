@@ -31,6 +31,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -848,6 +849,85 @@ class KokoroEngine:
         return join_with_pauses(parts, self.sample_rate)
 
 
+class PiperNoaEngine:
+    """Piper "noa" (thewh1teagle/piper-he-noa, CC BY 4.0): a small VITS voice trained on 24 h of
+    Hebrew made with Chatterbox, so it sounds like Chatterbox's voice, at 22 kHz, very fast on
+    the CPU. Its ONNX file is run directly (piper-tts itself is GPL), with RenikudPlus for the
+    phonemes, which it was trained on. piper-tts 1.9's own Hebrew G2P got the stress wrong:
+    Whisper, 15 sentences x 2: a word heard wrong in 17/30 against 5/30 with RenikudPlus;
+    8 long news sentences: 4/7 wrong against 1/7 (the CNN one left out for both)."""
+
+    name = "piper"
+    label = "Piper noa"
+    custom_voices = False
+    uses_niqqud = True
+    model_dir = ROOT / "models" / "piper-he-noa"
+    renikud_model = ROOT / "models" / "renikud-plus" / "model.onnx"
+    option_specs = [rng("variation", 0.667, 0.0, 1.0, 0.05)]  # Piper's noise_scale
+
+    def __init__(self):
+        from kokoro_onnx.tokenizer import Tokenizer
+        from renikud_onnx import G2P
+
+        print("Loading Piper noa (CPU)...")
+        ensure_model("piper-he-noa", "piper-he-noa/he_IL-noa-medium.onnx")
+        ensure_model("renikud-plus", "renikud-plus/model.onnx")
+        config = json.loads((self.model_dir / "he_IL-noa-medium.onnx.json").read_text(encoding="utf-8"))
+        self.id_map = config["phoneme_id_map"]
+        self.sample_rate = config["audio"]["sample_rate"]
+        self.noise_w = config["inference"]["noise_w"]
+        self.session = ort.InferenceSession(str(self.model_dir / "he_IL-noa-medium.onnx"), providers=["CPUExecutionProvider"])
+        self.g2p = G2P(str(self.renikud_model), niqqud="use")  # typed niqqud decides a word's reading
+        self.espeak = Tokenizer()  # English runs, as Kokoro does them
+        self.lock = threading.Lock()
+        self.voices = {"noa": config["speaker_id_map"]["noa"]}
+        self.builtin_voices = set(self.voices)
+        self.synthesize("שלום", "noa", 1.0)  # warm-up
+
+    def add_voice(self, name: str, audio_path: Path) -> None:
+        raise NotImplementedError("Piper noa has one fixed voice")
+
+    def remove_voice(self, name: str) -> None:
+        pass
+
+    def diacritize(self, text: str) -> str:
+        return self.g2p.vocalize(text)
+
+    def _phonemes(self, text: str) -> str:
+        """RenikudPlus passes Latin letters through as they are, so English runs go to espeak."""
+        out, pos = [], 0
+        for m in LATIN_RUN.finditer(text):
+            if text[pos : m.start()].strip():
+                out.append(self.g2p.phonemize(text[pos : m.start()]))
+            out.append(self.espeak.phonemize(m.group(0), "en-us"))
+            pos = m.end()
+        if text[pos:].strip():
+            out.append(self.g2p.phonemize(text[pos:]))
+        return " ".join(out)
+
+    def _ids(self, phonemes: str) -> list[int]:
+        """As piper's phonemes_to_ids: BOS, then each phoneme followed by PAD, then EOS."""
+        ids = self.id_map["^"] + self.id_map["_"]
+        for p in unicodedata.normalize("NFD", phonemes):
+            if p in self.id_map:
+                ids += self.id_map[p] + self.id_map["_"]
+        return ids + self.id_map["$"]
+
+    def synthesize(self, text, voice, speed, variation=0.667, **_):
+        parts = []
+        with self.lock:
+            for chunk in split_sentences(text, max_chars=300):
+                ids = self._ids(self._phonemes(chunk))
+                audio = self.session.run(None, {
+                    "input": np.array([ids], dtype=np.int64),
+                    "input_lengths": np.array([len(ids)], dtype=np.int64),
+                    "scales": np.array([variation, 1.0 / speed, self.noise_w], dtype=np.float32),
+                    "sid": np.array([self.voices[voice]], dtype=np.int64),
+                })[0].squeeze()
+                parts.append(audio.astype(np.float32))
+        return join_with_pauses(parts, self.sample_rate)
+
+
 OMNIVOICE_AGES = ["", "child", "teenager", "young adult", "middle-aged", "elderly"]
 OMNIVOICE_PITCHES = ["", "very low pitch", "low pitch", "moderate pitch", "high pitch", "very high pitch"]
 OMNIVOICE_ACCENTS = ["", "american accent", "british accent", "australian accent", "canadian accent", "indian accent",
@@ -1222,7 +1302,7 @@ def load_engines(device: str, server_port: int, zonos_url: str = ZONOS_URL) -> d
             print(f"[WARN] {label} isn't available: {e}")
 
     engines = {}
-    factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("kokoro", KokoroEngine),
+    factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("kokoro", KokoroEngine), ("piper", PiperNoaEngine),
                  ("chatterbox", lambda: ChatterboxEngine(device))]
     if zonos_url:
         factories.append(("zonos", lambda: ZonosEngine(zonos_url)))

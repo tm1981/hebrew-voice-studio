@@ -23,6 +23,14 @@
     "memory": {"en": "None, runs on the CPU", "he": "ללא, רץ על המעבד"},
     "yours": {"en": "Sounds good. You liked the English voice styles, alone and blended with Shaul.", "he": "נשמע טוב. אהבת את סגנונות הקול האנגליים, לבד ובשילוב עם שאול."}
   },
+  "piper": {
+    "hebrew": {"en": "Good", "he": "טובה"},
+    "english": {"en": "Reads it, in the Hebrew voice", "he": "קורא, בקול העברי"},
+    "clone": {"en": "No: one voice, noa", "he": "לא: קול אחד, נועה"},
+    "speed": {"en": "The fastest: about 25× real time, on the CPU", "he": "הכי מהיר: בערך פי 25 מזמן אמת, על המעבד"},
+    "memory": {"en": "None, runs on the CPU", "he": "ללא, רץ על המעבד"},
+    "tested": {"en": "Trained on Hebrew made with Chatterbox, so it sounds like Chatterbox's voice, at 22 kHz. Words added or dropped in 0 of 30 short sentences and 1 of 7 long ones; a word misheard in 5 of 30.", "he": "אומן על עברית שנוצרה ב־Chatterbox, ולכן נשמע כמו הקול של Chatterbox, ב־22 kHz. מילים נוספו או נשמטו ב־0 מתוך 30 משפטים קצרים וב־1 מתוך 7 ארוכים; מילה נשמעה לא נכון ב־5 מתוך 30."}
+  },
   "chatterbox": {
     "hebrew": {"en": "Good", "he": "טובה"},
     "english": {"en": "Reads it", "he": "קורא"},

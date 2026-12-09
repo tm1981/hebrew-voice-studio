@@ -21,6 +21,7 @@ import ctypes
 import io
 import json
 import os
+import random
 import signal
 import site
 import socket
@@ -43,6 +44,7 @@ REPO = "Zyphra/ZONOS3-Mini"
 REVISION = "24f39592cf5521d675d96db41fc379af3ad369be"
 FILES = ["gguf/zonos3-ptq.gguf", "gguf/zac-keep2.gguf", "gguf/spk-encoder.gguf"]  # the server finds the last two beside the first
 RATE, MIN_RATE, MAX_RATE = 18.0, 12.0, 21.0
+EMPTY_RETRIES = 3
 
 
 def die_with_parent() -> None:
@@ -101,6 +103,23 @@ class Zonos3Backend:
                 "condition_values": {"speaking_rate": min(max(RATE * speed, MIN_RATE), MAX_RATE)}}
         if seed is not None:
             body["seed"] = seed
+        # Now and then the model stops at once and the reading is a blink of silence (0.07 s; 5 of
+        # 90 test readings, mostly with the "Tamer HE" voice). For some sentences it is the text
+        # itself: "אנחנו נוסעים לים בסוף השבוע." with that voice was empty with the server's
+        # default seed every time and with 7 of 12 other seeds, but a space before it was read
+        # 11 of 12 times. So a retry has a space in front and a new seed (without one in the
+        # request the server always uses the same seed, and asking again changes nothing).
+        for attempt in range(EMPTY_RETRIES + 1):
+            if attempt:
+                body["text"] = " " + text.rstrip() + "\n\n"
+                body["seed"] = (seed + attempt) if seed is not None else random.randrange(1, 1_000_000)
+            audio = self._generate(body)
+            if len(audio) >= 0.25 * self.sample_rate and abs(audio).max() > 0.01:
+                return audio
+            print(f"ZONOS3 gave an empty reading (try {attempt + 1}), asking again", flush=True)
+        raise RuntimeError(f"ZONOS3-Mini gave an empty reading {EMPTY_RETRIES + 1} times in a row")
+
+    def _generate(self, body: dict):
         request = urllib.request.Request(f"{self.url}/v2/generate", json.dumps(body).encode(), {"Content-Type": "application/json"})
         try:
             data = urllib.request.urlopen(request, timeout=570).read()

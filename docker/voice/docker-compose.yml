@@ -25,7 +25,7 @@ services:
       # Which engines start (and so which models get downloaded); unset = all of them. GPU engines
       # start unloaded and load when one of their voices is chosen. When an engine doesn't fit in
       # the free GPU memory, idle ones are unloaded first, and unused ones unload by themselves
-      # after 30 minutes (web UI: Server status). Names: lightblue, blue25, kokoro, chatterbox,
+      # after 30 minutes (web UI: Server status). Names: lightblue, blue25, kokoro, piper, chatterbox,
       # omnivoice, higgs, qwen, magpie, f5, vibevoice, vibevoice7b, ming, drama, breeze, breezefast,
       # zonos3, voxtream, zonos (needs ZONOS_URL too). The README lists what each name is.
       # - VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,qwen,magpie,f5

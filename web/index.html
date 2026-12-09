@@ -1862,7 +1862,7 @@ api("/options").then(r => r.json()).then(d => { optionSpecs = d; renderEngineOpt
 
 // ---------- Voices: ids are "<engine>/<name>" ----------
 const voiceSel = $("voice"), engineSel = $("engine");
-const FAST_ENGINES = new Set(["lightblue", "blue25", "kokoro"]);
+const FAST_ENGINES = new Set(["lightblue", "blue25", "kokoro", "piper"]);
 // Looked up by voice id first (names can repeat across engines), then by name.
 const VOICE_LABELS = {
   he: { default: "ברירת מחדל", female: "אישה", male: "גבר", shaul: "שאול",
