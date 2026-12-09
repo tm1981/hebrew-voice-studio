@@ -1043,13 +1043,19 @@ class RemoteEngine(OnDemand):
             except requests.Timeout:
                 raise RuntimeError(f"{self.label} took more than 10 minutes on one sentence.")
 
-    def synthesize(self, text, voice, speed, **options):
+    def _prepare(self, chunk: str, language: str) -> tuple[str, dict]:
+        """A sentence as the worker gets it, and settings for it beyond the engine's options."""
+        return chunk, {}
+
+    def synthesize(self, text, voice, speed, language="he", **options):
         options = {spec["key"]: options[spec["key"]] for spec in self.option_specs if spec["key"] in options}
         parts = []
         with self.lock:
             self.ensure_loaded()
             for chunk in split_sentences(text, self.MAX_CHARS.get(self.name, 200)):
-                body = {"text": chunk, "voice": voice, "speed": speed if self.native_speed else 1.0, "options": options}
+                chunk, extra = self._prepare(chunk, language)
+                body = {"text": chunk, "voice": voice, "speed": speed if self.native_speed else 1.0,
+                        "options": {**options, **extra}}
                 r = self._ask_worker(body)
                 if r.status_code != 200:
                     raise RuntimeError(f"{self.label}: {self._detail(r)}")
@@ -1062,6 +1068,35 @@ class RemoteEngine(OnDemand):
 
             audio = change_speed(audio, self.sample_rate, speed)
         return audio
+
+
+class MlxChatterboxEngine(RemoteEngine):
+    """Chatterbox on a Mac through MLX (workers/mlx_worker.py), about 3 times as fast as PyTorch on
+    mps. The niqqud and the speech-token cap are added here as ChatterboxEngine adds them, so the
+    preview shows what it reads and the worker needs neither Dicta nor chatterbox_fixes."""
+
+    uses_niqqud = True
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        from chatterbox_fixes import DICTA_MODEL, is_arabic, speech_token_ratio
+        from dicta_onnx import Dicta
+
+        from model_files import ensure as ensure_model
+        from niqqud import RespectfulDicta
+
+        self.dicta = RespectfulDicta(Dicta(str(ensure_model("dicta", DICTA_MODEL))))  # CPU, small
+        self._is_arabic, self._speech_token_ratio = is_arabic, speech_token_ratio
+
+    def diacritize(self, text: str) -> str:
+        return self.dicta.add_diacritics(text)
+
+    def _prepare(self, chunk: str, language: str) -> tuple[str, dict]:
+        if language == "he" and self._is_arabic(chunk):
+            language = "ar"
+        if language == "he":
+            chunk = self.diacritize(chunk)
+        return chunk, {"language": language, "speech_ratio": self._speech_token_ratio(chunk)}
 
 
 class ZonosEngine:
@@ -1181,6 +1216,19 @@ WORKERS = [
     ("zonos3", "ZONOS3-Mini", "voice", "zonos3_worker.py", 32, 900),
     ("voxtream", "voxtream2-he", "voxtream", "voxtream_worker.py", 33, 900),
 ]
+# On a Mac with the 'mlx' env (requirements/mac/mlx.txt), Chatterbox, OmniVoice and Drama 3 run on
+# MLX (workers/mlx_worker.py) instead: 1.9 to 3.4 times as fast as PyTorch there, and Drama 3 at all.
+MLX = sys.platform == "darwin" and (ENVS_DIR / "mlx").exists()
+if MLX:
+    MLX_WORKERS = {
+        "omnivoice": ("omnivoice", "OmniVoice", "mlx", "mlx_worker.py --model omnivoice", 21, 600),
+        "drama": ("drama", "Fish Audio Drama 3", "mlx", "mlx_worker.py --model drama", 29, 3600),  # 24 GB download
+    }
+    WORKERS = [MLX_WORKERS.get(w[0], w) for w in WORKERS]
+    WORKERS.append(("chatterbox", "Chatterbox", "mlx", "mlx_worker.py --model chatterbox", 34, 600))
+    WORKER_OPTIONS["chatterbox"] = ChatterboxEngine.option_specs
+    # mlx-audio's OmniVoice has no denoise or postprocess switch
+    WORKER_OPTIONS["omnivoice"] = [o for o in WORKER_OPTIONS["omnivoice"] if o["key"] not in ("denoise", "postprocess")]
 ZONOS3_SERVER = Path(os.environ.get("ZONOS3_SERVER", "/opt/zonos3/zonos3-server"))
 # Engines that only exist in the Docker image (and ZONOS3-Mini on a Mac where it was built): left
 # out quietly where what they need is missing (on Windows), instead of a warning at every start.
@@ -1211,6 +1259,12 @@ WORKER_INFO = {
 }
 
 
+if MLX:  # none of the three has a speed setting in mlx-audio: the server stretches the audio
+    WORKER_INFO["omnivoice"] = {**WORKER_INFO["omnivoice"], "native_speed": False}
+    WORKER_INFO["chatterbox"] = {"sample_rate": 24000, "native_speed": False, "custom_voices": True,
+                                 "builtin_voices": ["default"]}
+
+
 def engine_enabled(name: str) -> bool:
     """VOICE_ENGINES, e.g. "lightblue,kokoro,qwen,magpie", limits which engines start (and so
     which models get downloaded); unset means all."""
@@ -1226,13 +1280,14 @@ def load_engines(device: str, server_port: int, zonos_url: str = ZONOS_URL) -> d
         if not engine_enabled(name) or (name in WORKER_NEEDS and not WORKER_NEEDS[name].exists()):
             continue
         try:
-            workers.append(RemoteEngine(name, label, env, script, server_port + offset, timeout, WORKER_INFO[name]))
+            kind = MlxChatterboxEngine if name == "chatterbox" else RemoteEngine
+            workers.append(kind(name, label, env, script, server_port + offset, timeout, WORKER_INFO[name]))
         except Exception as e:
             print(f"[WARN] {label} isn't available: {e}")
 
     engines = {}
     factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("kokoro", KokoroEngine),
-                 ("chatterbox", lambda: ChatterboxEngine(device))]
+                 *([] if MLX else [("chatterbox", lambda: ChatterboxEngine(device))])]
     if zonos_url:
         factories.append(("zonos", lambda: ZonosEngine(zonos_url)))
     for name, factory in factories:

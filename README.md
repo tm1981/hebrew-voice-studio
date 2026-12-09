@@ -269,25 +269,27 @@ saved in the web UI, then `ZONOS_URL`. Without any of them, Zonos is not used.
 ## macOS (Apple Silicon)
 
 The whole app runs on a Mac: the web UI, library, long documents, the OpenAI-compatible API and
-the Wyoming port for Home Assistant. GPU engines run on the Mac's GPU (PyTorch's `mps`), which
-shares the system memory: the GPU memory meter and the unloading of idle engines go by the
-whole machine's memory. Tested on an M5 Pro (64 GB):
+the Wyoming port for Home Assistant. GPU engines run on the Mac's GPU, through PyTorch's `mps`
+or, for Chatterbox, OmniVoice and Drama 3, through Apple's [MLX](https://github.com/ml-explore/mlx)
+([mlx-audio](https://github.com/Blaizzy/mlx-audio)) when the `mlx` env is installed. The GPU
+shares the system memory: the GPU memory meter and the unloading of idle engines go by the whole
+machine's memory. Tested on an M5 Pro (64 GB):
 
 | Engine | Speed (times real time) | Notes |
 |---|---|---|
 | LightBlue, Blue 2.5, Kokoro | 7 to 13x | CPU, as on Windows. |
-| Chatterbox | about 0.6x | The fast decode loop is NVIDIA-only (CUDA graphs); without graphs it's slower than the stock loop on a Mac. |
+| Chatterbox (MLX) | about 1.8x (2.3x with the default voice) | Resemble's multilingual v3 (v2 elsewhere), with the same Dicta niqqud and run-on guard. 2 small misreads in 4 test sentences, as with PyTorch. Without the `mlx` env it runs on PyTorch at about 0.6x. |
 | QwenTTS-he | about 0.45x | float32: in bfloat16 or float16 it garbles words on a Mac. The fast decode loop is NVIDIA-only. |
 | F5-TTS Hebrew | about 0.85x | float16 (1.8x faster than float32, same words), and 16 steps by default instead of 32: twice as fast, and Whisper heard almost the same words (Steps in the Advanced panel). |
 | Speech-to-text | about 10x | float32: in float16 Whisper writes only "!!!!" on a Mac. |
 | ZONOS3-Mini | about 17x | Its C++ server built with Metal (below). 4 of 4 test sentences read right. |
-| OmniVoice | about 2.2x (1.1x with a recorded voice) | float16, as on NVIDIA: float32 misreads the same words and is 1.5x slower. |
+| OmniVoice (MLX) | about 7.9x (5.4x with a recorded voice) | Through PyTorch, 2.2x and 1.1x. In 4 test sentences it misheard a few more words than PyTorch did with a recorded voice; the Denoise and Postprocess switches aren't there. |
+| Fish Audio Drama 3 (MLX) | about 1.7x | mlx-community's 4-bit build: a 24 GB download, up to 26 GB of memory, about 15 s to load. 2 of 4 test sentences word for word, 2 with one misheard word. Not available through PyTorch on a Mac. |
 | Higgs | about 0.7x | bfloat16, as on NVIDIA. 4 of 4 read word for word. Compiling adds about a minute to loading for 13% more speed. |
 | VibeVoice 1.5B | about 0.3x | float32: in bfloat16 it babbles on a Mac. English test sentences. |
 | VibeVoice 7B | about 0.14x | float32, which takes about 30 GB of the shared memory. 4 of 4 read right. |
 
-Magpie, Ming, Drama 3, Breeze and voxtream2-he haven't been tried on a Mac (Drama 3 and Breeze
-need NVIDIA).
+Magpie, Ming, Breeze and voxtream2-he haven't been tried on a Mac (Breeze needs NVIDIA).
 
 The envs are [uv](https://docs.astral.sh/uv/) venvs in `~/.voice-envs/<env>` instead of conda
 (set `VOICE_ENVS` to use another folder):
@@ -301,16 +303,19 @@ uv pip install --python ~/.voice-envs/voice/bin/python --no-deps -r requirements
 # optional, one env per engine group, e.g. f5 (F5-TTS Hebrew):
 uv venv --python 3.12 ~/.voice-envs/f5
 uv pip install --python ~/.voice-envs/f5/bin/python --no-deps -r requirements/mac/f5.txt
-# the same for qwentts (QwenTTS-he), omnivoice (OmniVoice and VibeVoice) and higgs (Higgs)
+# the same for qwentts (QwenTTS-he), omnivoice (VibeVoice, and OmniVoice without mlx) and higgs (Higgs)
+# mlx: Chatterbox, OmniVoice and Drama 3 on MLX, faster (recorded voices also use the voice env's Whisper)
+uv venv --python 3.12 ~/.voice-envs/mlx
+uv pip install --python ~/.voice-envs/mlx/bin/python --no-deps -r requirements/mac/mlx.txt
 # ZONOS3-Mini: build its server (needs Xcode, about two minutes) and ffmpeg, which reads your recordings
 brew install ffmpeg
 tools/build_zonos3_mac.sh
-VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,f5,qwen,omnivoice,higgs,vibevoice,zonos3 ./start.sh
+VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,f5,qwen,omnivoice,higgs,vibevoice,zonos3,drama ./start.sh
 ```
 
 `start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). The files in
 `requirements/mac/` have the same versions as those in `requirements/linux/`, with the macOS
-builds of torch and onnxruntime and no NVIDIA packages. Stop the server with Ctrl+C or `kill`:
+builds of torch and onnxruntime and no NVIDIA packages (`mlx.txt` is Mac-only). Stop the server with Ctrl+C or `kill`:
 either stops the workers with it.
 
 ## Docker
@@ -639,7 +644,7 @@ consent of the person whose voice it is.
 | VibeVoice | `vibevoice/VibeVoice-1.5B-hf` and `vibevoice/VibeVoice-7B-hf` (Microsoft's VibeVoice in Transformers format); sample voices from `bezzam/vibevoice_samples` | MIT | [1.5B](https://huggingface.co/vibevoice/VibeVoice-1.5B-hf) · [7B](https://huggingface.co/vibevoice/VibeVoice-7B-hf) · [code](https://github.com/microsoft/VibeVoice) |
 | F5-TTS Hebrew | Hebrew fine-tune `Yzamari/f5tts-hebrew-v2` of F5-TTS v1 Base, with the Vocos vocoder `charactr/vocos-mel-24khz` | Apache 2.0 (the F5-TTS v1 Base weights it starts from are CC BY-NC 4.0, so commercial use is unclear) | [model](https://huggingface.co/Yzamari/f5tts-hebrew-v2) · [code](https://github.com/SWivid/F5-TTS) |
 | Ming-3.0-tts | `inclusionAI/Ming-3.0-tts-0.5B` | MIT | [model](https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B) · [code](https://github.com/inclusionAI/Ming-3.0-tts) |
-| Fish Audio Drama 3 | `fishaudio/drama-3`, run through [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (GPL-3.0) and [ComfyUI-Drama3](https://github.com/PedroMarinhoDev/ComfyUI-Drama3) | **Fish Audio Community License:** personal and non-commercial use; no cloning of a real person's voice without their consent | [model](https://huggingface.co/fishaudio/drama-3) |
+| Fish Audio Drama 3 | `fishaudio/drama-3` (on a Mac, `mlx-community/fish-audio-drama-3-4bit`), run through [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (GPL-3.0) and [ComfyUI-Drama3](https://github.com/PedroMarinhoDev/ComfyUI-Drama3) | **Fish Audio Community License:** personal and non-commercial use; no cloning of a real person's voice without their consent | [model](https://huggingface.co/fishaudio/drama-3) |
 | Breeze TTS 2 | `BreezeBlue/Breeze-TTS-2` | **Research and non-commercial** (weights); Apache 2.0 (code); consent needed to clone a voice | [model](https://huggingface.co/BreezeBlue/Breeze-TTS-2) · [code](https://github.com/breezeblue-ai/breeze-tts) |
 | ZONOS3-Mini | `Zyphra/ZONOS3-Mini` (the quantized GGUF files), run by its own C++/ggml server | Apache 2.0 | [model](https://huggingface.co/Zyphra/ZONOS3-Mini) · [code](https://github.com/Zyphra/ZONOS3-Mini) |
 | voxtream2-he | Hebrew fine-tune `flowty1/voxtream2-he` of `herimor/voxtream2`, with the Mimi codec, the ReDimNet speaker encoder and the Sidon speech enhancer | **GPL-3.0** (the parts keep their own licenses) | [model](https://huggingface.co/flowty1/voxtream2-he) · [code](https://github.com/flowtyone/voxtream2-he) |
