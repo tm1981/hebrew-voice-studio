@@ -22,6 +22,12 @@ SOURCES = {
     # exported with (the earlier pin, b75ba36, was removed when the history was rewritten).
     # Later commits replace that file with the BlueV3 codec, whose latents Blue 2.5 can't use.
     "blue-codec": ("hf", "notmax123/blue-codec@bb44c859e1467a076b2ad42f7947578eec023240", ["model.safetensors", "README.md"], "blue-codec"),
+    # BlueV3: the CPU/Mac graphs (onnx/, without the ungated int8 one), its voices and the polyg2p data for
+    # English, German, Spanish and Italian. Hebrew reads with renikud-plus below, the same weights it ships.
+    "bluev3": ("hf", "notmax123/BlueV3-onnx@e9fbcd90b01e0f265c176ce00533bb14fc329944",
+               ["onnx/*.json", "onnx/*.npz", "onnx/duration_predictor_style.onnx", "onnx/reference_encoder.onnx",
+                "onnx/text_encoder.onnx", "onnx/vector_estimator.onnx", "onnx/vocoder.onnx", "voices/*.json",
+                "frontend/polyg2p_data/*", "LICENSE*", "LICENSES.md", "README.md"], "bluev3"),
     "renikud-plus": ("hf", "notmax123/RenikudPlus@679c56ca449d41873fb8ff7711ddf7563d28198f", ["model.onnx"], "renikud-plus"),
     "kokoro-hebrew": ("hf", "thewh1teagle/kokoro-hebrew-nc@07e2334fc252d7965cb8dbd503bf7565bad71228", None, "kokoro-hebrew"),
     "phonikud": ("hf", "thewh1teagle/phonikud-onnx@b806189fe1fc0085b1012b7560ffb5e8ecfd72a2", ["phonikud-1.0.int8.onnx"], "kokoro-hebrew"),

@@ -16,6 +16,7 @@ a cloud service.
 |---|---|---|---|---|
 | **LightBlue** (BlueTTS v2) | CPU, in the server | adam, daniel, lily, noa | yes (rough: tone only) | Very fast; the default. Reads English inside Hebrew text. |
 | **Blue 2.5** (BlueTTS v2.5) | CPU, in the server | Female (Hebrew), Christabel, Liberty, Decker, Jason | yes (voice likeness on par with LightBlue) | Newer model by LightBlue's author (more training, 7 languages in its mix); about half LightBlue's speed. |
+| **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself; niqqud you type is ignored. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. Reads "250 ₪" digit by digit (write "250 שקלים"). |
 | **Kokoro** Hebrew | CPU, in the server | shaul, plus heart, bella, emma, michael and their blends with Shaul | no | Fast and clear. Non-commercial license. |
 | **Chatterbox** Multilingual | GPU, in the server | default | yes | Expression and voice-adherence controls. About 4x real time, about 4 GB. Also reads Arabic. |
 | **OmniVoice** | GPU, worker process (env `omnivoice`) | female, male | yes (good) | Started and stopped by the server. |
@@ -58,6 +59,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 |---|---|
 | `lightblue` | LightBlue |
 | `blue25` | Blue 2.5 |
+| `bluev3` | BlueV3 |
 | `kokoro` | Kokoro Hebrew |
 | `chatterbox` | Chatterbox Multilingual |
 | `omnivoice` | OmniVoice |
@@ -90,7 +92,7 @@ image as it is. The only things outside it are the conda environments themselves
   [macOS](#macos-apple-silicon).
 - An NVIDIA GPU for Chatterbox, OmniVoice, Higgs, QwenTTS-he, Magpie and F5-TTS: about 23 GB
   with all of them loaded. Tested on an RTX 5090 (32 GB), which needs the CUDA 12.8 build of PyTorch.
-  LightBlue, Blue 2.5 and Kokoro run on the CPU.
+  LightBlue, Blue 2.5, BlueV3 and Kokoro run on the CPU.
 - [Miniconda](https://docs.anaconda.com/miniconda/) (or Anaconda) and Git.
 - About 50 GB of disk for all models (most of it for Chatterbox, OmniVoice, Higgs,
   QwenTTS-he, Magpie and F5-TTS in `models\hf`), plus 25 GB for Drama 3 (with 40 GB free for its
@@ -278,6 +280,7 @@ machine's memory. Tested on an M5 Pro (64 GB):
 | Engine | Speed (times real time) | Notes |
 |---|---|---|
 | LightBlue, Blue 2.5, Kokoro | 7 to 13x | CPU, as on Windows. |
+| BlueV3 | about 21x | CPU. 538 MB download on first use. |
 | Chatterbox (MLX) | about 1.8x (2.3x with the default voice) | Resemble's multilingual v3 (v2 elsewhere), with the same Dicta niqqud and run-on guard. 2 small misreads in 4 test sentences, as with PyTorch. Without the `mlx` env it runs on PyTorch at about 0.6x. |
 | QwenTTS-he | about 0.45x | float32: in bfloat16 or float16 it garbles words on a Mac. The fast decode loop is NVIDIA-only. |
 | F5-TTS Hebrew | about 0.85x | float16 (1.8x faster than float32, same words), and 16 steps by default instead of 32: twice as fast, and Whisper heard almost the same words (Steps in the Advanced panel). |
@@ -310,7 +313,7 @@ uv pip install --python ~/.voice-envs/mlx/bin/python --no-deps -r requirements/m
 # ZONOS3-Mini: build its server (needs Xcode, about two minutes) and ffmpeg, which reads your recordings
 brew install ffmpeg
 tools/build_zonos3_mac.sh
-VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,f5,qwen,omnivoice,higgs,vibevoice,zonos3,drama ./start.sh
+VOICE_ENGINES=lightblue,blue25,bluev3,kokoro,chatterbox,f5,qwen,omnivoice,higgs,vibevoice,zonos3,drama ./start.sh
 ```
 
 `start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). The files in
@@ -517,7 +520,7 @@ being written. For quick announcements:
 
 - Tick **Keep loaded** for the GPU engine you use (Settings): it loads when the server
   starts and isn't unloaded for being idle, so announcements don't wait 10-60 seconds for a
-  model. The CPU engines (LightBlue, Blue 2.5, Kokoro) are always ready.
+  model. The CPU engines (LightBlue, Blue 2.5, BlueV3, Kokoro) are always ready.
 - Wyoming has no API key, so it lets in only the clients the HTTP API lets in without one:
   this machine and the home network (neither with `--lan-needs-key`, and never Docker's
   gateway address). To allow exactly some addresses instead, set e.g.
@@ -658,11 +661,12 @@ consent of the person whose voice it is.
 |---|---|---|---|
 | Niqqud for Chatterbox | DictaBERT char menaked, ONNX export (`dicta-1.0.int8.onnx`) | CC BY 4.0 (Dicta's model) | [ONNX](https://github.com/thewh1teagle/dicta-onnx) · [original](https://huggingface.co/dicta-il/dictabert-large-char-menaked) |
 | Niqqud and phonemes for Kokoro | Phonikud (`phonikud-1.0.int8.onnx`) | No license stated; see the project | [model](https://huggingface.co/thewh1teagle/phonikud-onnx) · [code](https://github.com/thewh1teagle/phonikud) |
+| BlueV3 | BlueV3 ONNX (`notmax123/BlueV3-onnx`, v3.0.1), same author, run with the `blue-onnx` package; English, German, Spanish, Italian and Russian phonemes by polyg2p (Apache-2.0) | MIT, except the audio decoder (OpenRAIL-M, use restrictions in its `LICENSE.OpenRAIL-M`) and the German and Italian pronunciation lexicons (CC BY-SA, from Wiktionary); see the bundle's `LICENSES.md` | [model](https://huggingface.co/notmax123/BlueV3-onnx) · [code](https://github.com/maxmelichov/BlueTTS) |
 | Turning a recording into a Blue 2.5 voice | BlueCodec (`notmax123/blue-codec`, `model.safetensors`), same author | MIT | [model](https://huggingface.co/notmax123/blue-codec) · [code](https://github.com/maxmelichov/blue-codec) |
-| Hebrew phonemes for LightBlue and Blue 2.5 | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
+| Hebrew phonemes for LightBlue, Blue 2.5 and BlueV3 | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
 | Transcribing cloned-voice recordings for OmniVoice | Whisper large-v3 turbo (`openai/whisper-large-v3-turbo`) | MIT | [model](https://huggingface.co/openai/whisper-large-v3-turbo) |
 | Chatterbox's sample voice (`female1.wav`) | phonikud-chatterbox | No license stated; see the project | [code](https://github.com/thewh1teagle/phonikud-chatterbox) |
 
-The Blue 2.5 voices Christabel, Liberty, Decker and Jason come from LibriTTS-R readers
-(CC BY 4.0, Google LLC). The interface fonts (Heebo, Noto Serif Hebrew and the others in
+The Blue 2.5 voices Christabel, Liberty, Decker and Jason, and all 15 BlueV3 voices, come from
+LibriTTS-R readers (CC BY 4.0, Google LLC). The interface fonts (Heebo, Noto Serif Hebrew and the others in
 the font menu) are under the SIL Open Font License.

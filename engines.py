@@ -751,6 +751,86 @@ class _DurationRouter:
         return [duration * self.clone_scale, *rest]
 
 
+class BlueV3Engine:
+    """BlueV3 (notmax123/BlueV3-onnx, v3.0.1), the successor of Blue 2.5: Hebrew first, also English,
+    German, Spanish, Italian and Russian, 44.1 kHz, CPU (ONNX). It brings its own front end: a Hebrew
+    normaliser (numbers, dates, currency, Latin words), RenikudPlus for Hebrew and polyg2p for the
+    other languages, and a reference encoder, so a recording becomes a voice without PyTorch.
+
+    It runs on the pip package blue_onnx 3.1.0, not on vendor/BlueTTS like LightBlue and Blue 2.5:
+    their code is older and reads neither the release's language tags nor its G2P.
+
+    Measured on an M5 Pro, 12 Hebrew sentences, Whisper word check: about 21x real time; 10 of 12
+    word for word with noa, 11 of 12 with adam and with a recorded voice (LightBlue noa 10, Blue 2.5 12).
+    Known slip of the normaliser: "250 ₪" is read digit by digit ("250 שקלים" is fine)."""
+
+    name = "bluev3"
+    label = "BlueV3"
+    custom_voices = True
+    uses_niqqud = False
+    strips_niqqud = True  # RenikudPlus reads unpointed text: the runtime removes typed niqqud
+    onnx_dir = ROOT / "models" / "bluev3" / "onnx"
+    voices_dir = ROOT / "models" / "bluev3" / "voices"
+    LANGUAGES = {"he", "en", "de", "es", "it", "ru"}  # Yiddish needs the bundle's frontend/yi, not fetched
+    option_specs = [rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]  # the bundle's 8 and 4.0
+
+    def __init__(self):
+        ensure_model("bluev3", "bluev3/onnx/tts.json")
+        renikud = ensure_model("renikud-plus", "renikud-plus/model.onnx")  # the weights the bundle ships
+        from blue_onnx import limit_peak, load_text_to_speech, load_voice_style
+        from blue_onnx.style import export_voice_style, style_from_payload
+
+        self._limit_peak, self._export_voice_style, self._style_from_payload = limit_peak, export_voice_style, style_from_payload
+        print(f"Loading {self.label} (CPU)...")
+        self.tts = load_text_to_speech(str(self.onnx_dir), renikud_path=str(renikud))
+        self.sample_rate = self.tts.sample_rate
+        self.lock = threading.Lock()
+        self.voices = {p.stem: load_voice_style([str(p)]) for p in sorted(self.voices_dir.glob("*.json"))}
+        self.builtin_voices = set(self.voices)
+        load_custom_voices(self)
+        self.synthesize("שלום", "noa", 1.0)  # warm-up; also loads the G2P model
+
+    def add_voice(self, name: str, audio_path: Path) -> None:
+        """The reference encoder reads the first 9 s of a clip, so several clips each give a style,
+        averaged (as LightBlue does)."""
+        cache = audio_path.with_suffix(".bluev3.json")
+        if is_fresh(cache, audio_path):
+            payload = json.loads(cache.read_text(encoding="utf-8"))
+        else:
+            sources = []
+            for i, clip in enumerate(voice_clips(name) or [audio_path]):
+                part = PREPARED_DIR / f"{name}.part{i}.wav"
+                sf.write(part, load_trimmed(clip), PREPARED_SAMPLE_RATE)
+                sources.append(part)
+            payloads = [self._export_voice_style(str(s), onnx_dir=str(self.onnx_dir)) for s in sources]
+            payload = {**payloads[0], **{
+                key: {"data": np.mean([np.asarray(p[key]["data"], np.float32) for p in payloads], axis=0).tolist(),
+                      "dims": payloads[0][key]["dims"]}
+                for key in ("style_ttl", "style_dp")}}
+            cache.write_text(json.dumps(payload), encoding="utf-8")
+        with self.lock:
+            self.voices[name] = self._style_from_payload(payload)
+
+    def remove_voice(self, name: str) -> None:
+        with self.lock:
+            self.voices.pop(name, None)
+
+    def diacritize(self, text: str) -> str:
+        return strip_niqqud(text)
+
+    def synthesize(self, text, voice, speed, language="he", steps=8, guidance=4.0, seed=None, **_):
+        if language not in self.LANGUAGES:
+            raise ValueError(f"BlueV3 doesn't read '{language}'")
+        with self.lock:
+            if seed is not None:
+                np.random.seed(seed)  # the flow starts from np.random noise
+            audio, _ = self.tts(text, lang=language, style=self.voices[voice], total_step=int(steps),
+                                cfg_scale=float(guidance), speed=speed, normalize_text=True,
+                                silence_duration=PAUSE_SECONDS)
+        audio = audio[0] if audio.ndim == 2 else audio
+        return self._limit_peak(audio).astype(np.float32)
+
+
 class KokoroEngine:
     """Kokoro-82M fine-tuned on SASPEECH (one male voice), with Phonikud for niqqud and
     phonemes. Non-commercial license (inherited from the dataset)."""
@@ -1286,7 +1366,8 @@ def load_engines(device: str, server_port: int, zonos_url: str = ZONOS_URL) -> d
             print(f"[WARN] {label} isn't available: {e}")
 
     engines = {}
-    factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("kokoro", KokoroEngine),
+    factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("bluev3", BlueV3Engine),
+                 ("kokoro", KokoroEngine),
                  *([] if MLX else [("chatterbox", lambda: ChatterboxEngine(device))])]
     if zonos_url:
         factories.append(("zonos", lambda: ZonosEngine(zonos_url)))

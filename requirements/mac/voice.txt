@@ -11,7 +11,7 @@ anyio==4.15.1
 attrs==26.1.0
 audioread==3.1.0
 babel==2.18.0
-blue-onnx==0.2.4
+blue-onnx==3.1.0
 brotli==1.2.1
 catalogue==2.0.10
 certifi==2026.10.23
@@ -44,6 +44,7 @@ gradio==6.8.0
 gradio_client==2.2.0
 groovy==0.1.2
 h11==0.16.0
+heb-tts-normalizer==0.2.0
 hebrew-num2words==0.1.0
 hf-xet==1.8.0
 httpcore==1.0.9
@@ -92,6 +93,7 @@ phonikud==0.4.1
 phonikud-onnx==1.0.6
 pillow==12.3.0
 platformdirs==4.14.0
+polyg2p==0.1.0
 pooch==1.9.0
 pre_commit==4.7.0
 protobuf==7.36.2
