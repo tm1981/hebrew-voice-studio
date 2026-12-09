@@ -8,11 +8,14 @@ VOICE_ENVS="${VOICE_ENVS:-$HOME/.voice-envs}"
 SRC="$VOICE_ENVS/zonos3-src"
 OUT="$VOICE_ENVS/zonos3"
 COMMIT=b820f6da278862d7c2db3e628d21cbae85983720
+PATCH="$(cd "$(dirname "$0")" && pwd)/zonos3-min-frames.patch"
 
 [ -d "$SRC/.git" ] || git clone https://github.com/Zyphra/ZONOS3-Mini.git "$SRC"
 cd "$SRC"
 git fetch -q origin "$COMMIT" 2>/dev/null || true
-git checkout -q "$COMMIT"
+git checkout -q -f "$COMMIT"
+# Lets a request set min_frames, which the worker uses to retake a reading that was cut off.
+git apply "$PATCH"
 git submodule update --init servers/ggml/ggml
 cd servers/ggml
 # The Metal shaders are embedded in the binary, so it needs no files beside it at run time.

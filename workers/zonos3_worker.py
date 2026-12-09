@@ -33,6 +33,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import numpy as np
 import soundfile as sf
 from huggingface_hub import hf_hub_download
 
@@ -46,6 +47,28 @@ REPO = "Zyphra/ZONOS3-Mini"
 REVISION = "24f39592cf5521d675d96db41fc379af3ad369be"
 FILES = ["gguf/zonos3-ptq.gguf", "gguf/zac-keep2.gguf", "gguf/spk-encoder.gguf"]  # the server finds the last two beside the first
 RATE, MIN_RATE, MAX_RATE = 18.0, 12.0, 21.0
+FRAME_RATE = 15  # the codec's frames per second
+END_DB, END_FRAMES = -40.0, 3  # a reading whose last 20 ms is louder than END_DB is retaken END_FRAMES longer
+FADE_SECONDS = 0.04
+
+
+def end_level(audio, sample_rate: int) -> float:
+    """The last 20 ms against the loud part of the reading, in dB."""
+    w = int(sample_rate * 0.02)
+    n = len(audio) // w
+    if n < 2:
+        return -200.0
+    rms = np.sqrt((audio[: n * w].reshape(n, -1) ** 2).mean(1)) + 1e-9
+    return float(20 * np.log10(rms[-1] / np.percentile(rms, 95)))
+
+
+def fade_out(audio, sample_rate: int):
+    """Takes the click off whatever sound is left at the very end."""
+    n = min(len(audio), int(sample_rate * FADE_SECONDS))
+    if n:
+        audio = audio.copy()
+        audio[-n:] *= np.linspace(1.0, 0.0, n, dtype=audio.dtype)
+    return audio
 
 
 def die_with_parent() -> None:
@@ -74,6 +97,7 @@ class Zonos3Backend:
         self.builtin_voices: set = set()
         # The server keeps uploaded speakers per session, in memory, for as long as it runs.
         self.session = secrets.token_hex(16)
+        self.min_frames = True  # cleared if the server turns out to be built without the patch
 
     def load(self):
         print("Loading ZONOS3-Mini...", flush=True)
@@ -121,20 +145,36 @@ class Zonos3Backend:
         self.voices.pop(name, None)
         self.speaker_ids.pop(name, None)
 
-    def synthesize(self, text: str, voice: str, speed: float, seed=None, **_):
-        # The model stops right on the last sound, so a reading's end is clipped: 14 of 15 test
-        # readings ended while the voice was still sounding. Streaming, the other condition
-        # values, more or fewer prefill frames and other endings ("...", " .") changed nothing or
-        # less; blank lines after the text did best (7 and 11 of 15, fewest Whisper errors).
-        # The short fade takes the click off what is left.
-        body = {"text": text.rstrip() + "\n\n", "stream": False, "format": "wav", "fade_out_ms": 40,
+    def _generate(self, text: str, voice: str, speed: float, seed: int, min_frames: int = 0):
+        body = {"text": text.rstrip() + "\n\n", "stream": False, "format": "wav", "fade_out_ms": 0, "seed": seed,
                 "speaker_embedding_id": self.speaker_ids[voice], "speaker_mode": "embedding",
                 "condition_values": {"speaking_rate": min(max(RATE * speed, MIN_RATE), MAX_RATE)}}
-        if seed is not None:
-            body["seed"] = seed
-        data = self._post("/v2/generate", body)
-        audio, self.sample_rate = sf.read(io.BytesIO(data), dtype="float32")
+        if min_frames:
+            body["min_frames"] = min_frames
+        audio, self.sample_rate = sf.read(io.BytesIO(self._post("/v2/generate", body)), dtype="float32")
         return audio
+
+    def synthesize(self, text: str, voice: str, speed: float, seed=None, **_):
+        # The model stops on a whole frame (15 a second), and often a frame too early: half of 24 test
+        # readings ended while the voice was still sounding (the last 20 ms above -25 dB). Blank lines
+        # after the text help a little; streaming, other endings ("...", " .") and other condition values
+        # didn't. A cut-off reading is taken again with the same seed, which gives the same audio up to
+        # that point, and the end held off for END_FRAMES more frames (min_frames, a patched server; see
+        # tools/zonos3-min-frames.patch): the voice then dies away and the model ends on silence.
+        if seed is None:
+            seed = secrets.randbelow(2**31)
+        audio = self._generate(text, voice, speed, seed)
+        if self.min_frames and len(audio) and end_level(audio, self.sample_rate) > END_DB:
+            frames = round(len(audio) * FRAME_RATE / self.sample_rate)
+            try:
+                audio = self._generate(text, voice, speed, seed, frames + END_FRAMES)
+            except RuntimeError as e:
+                if "min_frames" not in str(e):
+                    raise
+                # a server built without the patch: keep the cut-off reading
+                print("ZONOS3: this server has no min_frames (rebuild it), so endings stay as they are", flush=True)
+                self.min_frames = False
+        return fade_out(audio, self.sample_rate)
 
 
 if __name__ == "__main__":
