@@ -79,6 +79,7 @@ class SpeechToText(OnDemand):
         logging.get_logger("transformers.generation.utils").setLevel(logging.ERROR)  # per-request notices
 
         print(f"Loading speech-to-text ({self.model_id}) on {self.device}...", flush=True)
+        # float16 on mps comes out as "!!!!..." (NaN logits): full precision there
         self.dtype = torch.float16 if self.device.startswith("cuda") else torch.float32
         self.processor = AutoProcessor.from_pretrained(self.model_id, revision=self.revision)
         self.model = WhisperForConditionalGeneration.from_pretrained(
@@ -93,7 +94,9 @@ class SpeechToText(OnDemand):
 
         del self.model, self.processor, self.vad
         gc.collect()
-        torch.cuda.empty_cache()
+        import gpu
+
+        gpu.empty_cache()
 
     def transcribe(self, audio: np.ndarray, language: str | None = "he", hints: str = "") -> str:
         """Mono float32 audio at 16 kHz -> text. language: "he", "he-IL", "en"...; None = detect.

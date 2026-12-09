@@ -55,8 +55,9 @@ LANG_TAG = re.compile(r"<[a-z]{2}>")
 # in English sentences as English words, so they join the run.
 LATIN_RUN = re.compile(r"[A-Za-z][\w'’\-]*(?:[ \t,:\-]+[A-Za-z][\w'’\-]*)*")
 # Each worker's Python env: <VOICE_ENVS>/<env>, conda's envs folder by default (the Docker
-# image sets VOICE_ENVS=/opt/envs).
-ENVS_DIR = Path(os.environ.get("VOICE_ENVS") or Path.home() / ".conda" / "envs")
+# image sets VOICE_ENVS=/opt/envs). On macOS the envs are uv venvs in ~/.voice-envs (see start.sh).
+ENVS_DIR = Path(os.environ.get("VOICE_ENVS")
+                or Path.home() / (".voice-envs" if sys.platform == "darwin" else ".conda/envs"))
 
 
 PREPARED_DIR = VOICES_DIR / ".cache"
@@ -262,6 +263,12 @@ def text(key: str, default: str = "", limit: int = 300) -> dict:
 SEED = {"key": "seed", "type": "seed", "default": None}  # None: random (or the engine's fixed seed)
 
 
+# F5 on a Mac: almost all its time is the flow model's steps, and 16 read like 32 at twice the speed
+# (M5 Pro, 12 sentences x 2 seeds, Whisper: 17 of 24 word for word with either, 10 word errors vs 8;
+# 0.85x vs 0.42x real time). NVIDIA keeps the 32 it was tested with.
+F5_STEPS = 16 if sys.platform == "darwin" else 32
+
+
 def clean_options(specs: list[dict], values: dict) -> dict:
     """Every spec's value: from `values` when valid (clamped, cast), else the default."""
     out = {}
@@ -416,7 +423,9 @@ class ChatterboxEngine(OnDemand):
         self.model = None
         self.voices = dict.fromkeys(self.voices)  # the conditionals are GPU tensors too
         gc.collect()
-        torch.cuda.empty_cache()
+        import gpu
+
+        gpu.empty_cache()
 
     def add_voice(self, name: str, audio_path: Path) -> None:
         cache = audio_path.with_suffix(".pt")
@@ -743,6 +752,86 @@ class _DurationRouter:
         return [duration * self.clone_scale, *rest]
 
 
+class BlueV3Engine:
+    """BlueV3 (notmax123/BlueV3-onnx, v3.0.1), the successor of Blue 2.5: Hebrew first, also English,
+    German, Spanish, Italian and Russian, 44.1 kHz, CPU (ONNX). It brings its own front end: a Hebrew
+    normaliser (numbers, dates, currency, Latin words), RenikudPlus for Hebrew and polyg2p for the
+    other languages, and a reference encoder, so a recording becomes a voice without PyTorch.
+
+    It runs on the pip package blue_onnx 3.1.0, not on vendor/BlueTTS like LightBlue and Blue 2.5:
+    their code is older and reads neither the release's language tags nor its G2P.
+
+    Measured on an M5 Pro, 12 Hebrew sentences, Whisper word check: about 21x real time; 10 of 12
+    word for word with noa, 11 of 12 with adam and with a recorded voice (LightBlue noa 10, Blue 2.5 12).
+    Known slip of the normaliser: "250 ₪" is read digit by digit ("250 שקלים" is fine)."""
+
+    name = "bluev3"
+    label = "BlueV3"
+    custom_voices = True
+    uses_niqqud = False
+    strips_niqqud = True  # RenikudPlus reads unpointed text: the runtime removes typed niqqud
+    onnx_dir = ROOT / "models" / "bluev3" / "onnx"
+    voices_dir = ROOT / "models" / "bluev3" / "voices"
+    LANGUAGES = {"he", "en", "de", "es", "it", "ru"}  # Yiddish needs the bundle's frontend/yi, not fetched
+    option_specs = [rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]  # the bundle's 8 and 4.0
+
+    def __init__(self):
+        ensure_model("bluev3", "bluev3/onnx/tts.json")
+        renikud = ensure_model("renikud-plus", "renikud-plus/model.onnx")  # the weights the bundle ships
+        from blue_onnx import limit_peak, load_text_to_speech, load_voice_style
+        from blue_onnx.style import export_voice_style, style_from_payload
+
+        self._limit_peak, self._export_voice_style, self._style_from_payload = limit_peak, export_voice_style, style_from_payload
+        print(f"Loading {self.label} (CPU)...")
+        self.tts = load_text_to_speech(str(self.onnx_dir), renikud_path=str(renikud))
+        self.sample_rate = self.tts.sample_rate
+        self.lock = threading.Lock()
+        self.voices = {p.stem: load_voice_style([str(p)]) for p in sorted(self.voices_dir.glob("*.json"))}
+        self.builtin_voices = set(self.voices)
+        load_custom_voices(self)
+        self.synthesize("שלום", "noa", 1.0)  # warm-up; also loads the G2P model
+
+    def add_voice(self, name: str, audio_path: Path) -> None:
+        """The reference encoder reads the first 9 s of a clip, so several clips each give a style,
+        averaged (as LightBlue does)."""
+        cache = audio_path.with_suffix(".bluev3.json")
+        if is_fresh(cache, audio_path):
+            payload = json.loads(cache.read_text(encoding="utf-8"))
+        else:
+            sources = []
+            for i, clip in enumerate(voice_clips(name) or [audio_path]):
+                part = PREPARED_DIR / f"{name}.part{i}.wav"
+                sf.write(part, load_trimmed(clip), PREPARED_SAMPLE_RATE)
+                sources.append(part)
+            payloads = [self._export_voice_style(str(s), onnx_dir=str(self.onnx_dir)) for s in sources]
+            payload = {**payloads[0], **{
+                key: {"data": np.mean([np.asarray(p[key]["data"], np.float32) for p in payloads], axis=0).tolist(),
+                      "dims": payloads[0][key]["dims"]}
+                for key in ("style_ttl", "style_dp")}}
+            cache.write_text(json.dumps(payload), encoding="utf-8")
+        with self.lock:
+            self.voices[name] = self._style_from_payload(payload)
+
+    def remove_voice(self, name: str) -> None:
+        with self.lock:
+            self.voices.pop(name, None)
+
+    def diacritize(self, text: str) -> str:
+        return strip_niqqud(text)
+
+    def synthesize(self, text, voice, speed, language="he", steps=8, guidance=4.0, seed=None, **_):
+        if language not in self.LANGUAGES:
+            raise ValueError(f"BlueV3 doesn't read '{language}'")
+        with self.lock:
+            if seed is not None:
+                np.random.seed(seed)  # the flow starts from np.random noise
+            audio, _ = self.tts(text, lang=language, style=self.voices[voice], total_step=int(steps),
+                                cfg_scale=float(guidance), speed=speed, normalize_text=True,
+                                silence_duration=PAUSE_SECONDS)
+        audio = audio[0] if audio.ndim == 2 else audio
+        return self._limit_peak(audio).astype(np.float32)
+
+
 class KokoroEngine:
     """Kokoro-82M fine-tuned on SASPEECH (one male voice), with Phonikud for niqqud and
     phonemes. Non-commercial license (inherited from the dataset)."""
@@ -953,7 +1042,7 @@ WORKER_OPTIONS = {
     # temperature: the checkpoint's own 0.6
     "magpie": [rng("temperature", 0.6, 0.1, 1.5, 0.05), rng("top_k", 80, 1, 200, 1),
                rng("guidance", 2.5, 1.0, 5.0, 0.1), SEED],
-    "f5": [rng("steps", 32, 16, 64, 4), rng("guidance", 2.0, 1.0, 3.0, 0.1), rng("sway", -1.0, -1.0, -0.5, 0.1), SEED],
+    "f5": [rng("steps", F5_STEPS, 16, 64, 4), rng("guidance", 2.0, 1.0, 3.0, 0.1), rng("sway", -1.0, -1.0, -0.5, 0.1), SEED],
     "vibevoice": [rng("guidance", 1.3, 1.0, 1.4, 0.05), rng("steps", 10, 5, 30, 1), SEED, toggle("retake", True)],
     # Ming: direction only works with a recorded voice, and the effect is weak in testing
     "ming": [rng("guidance", 2.0, 1.0, 4.0, 0.1), rng("temperature", 0.0, 0.0, 1.0, 0.1), text("direction"), SEED],
@@ -1118,13 +1207,19 @@ class RemoteEngine(OnDemand):
             except requests.Timeout:
                 raise RuntimeError(f"{self.label} took more than 10 minutes on one sentence.")
 
-    def synthesize(self, text, voice, speed, **options):
+    def _prepare(self, chunk: str, language: str) -> tuple[str, dict]:
+        """A sentence as the worker gets it, and settings for it beyond the engine's options."""
+        return chunk, {}
+
+    def synthesize(self, text, voice, speed, language="he", **options):
         options = {spec["key"]: options[spec["key"]] for spec in self.option_specs if spec["key"] in options}
         parts = []
         with self.lock:
             self.ensure_loaded()
             for chunk in split_sentences(text, self.MAX_CHARS.get(self.name, 200)):
-                body = {"text": chunk, "voice": voice, "speed": speed if self.native_speed else 1.0, "options": options}
+                chunk, extra = self._prepare(chunk, language)
+                body = {"text": chunk, "voice": voice, "speed": speed if self.native_speed else 1.0,
+                        "options": {**options, **extra}}
                 r = self._ask_worker(body)
                 if r.status_code != 200:
                     raise RuntimeError(f"{self.label}: {self._detail(r)}")
@@ -1137,6 +1232,35 @@ class RemoteEngine(OnDemand):
 
             audio = change_speed(audio, self.sample_rate, speed)
         return audio
+
+
+class MlxChatterboxEngine(RemoteEngine):
+    """Chatterbox on a Mac through MLX (workers/mlx_worker.py), about 3 times as fast as PyTorch on
+    mps. The niqqud and the speech-token cap are added here as ChatterboxEngine adds them, so the
+    preview shows what it reads and the worker needs neither Dicta nor chatterbox_fixes."""
+
+    uses_niqqud = True
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        from chatterbox_fixes import DICTA_MODEL, is_arabic, speech_token_ratio
+        from dicta_onnx import Dicta
+
+        from model_files import ensure as ensure_model
+        from niqqud import RespectfulDicta
+
+        self.dicta = RespectfulDicta(Dicta(str(ensure_model("dicta", DICTA_MODEL))))  # CPU, small
+        self._is_arabic, self._speech_token_ratio = is_arabic, speech_token_ratio
+
+    def diacritize(self, text: str) -> str:
+        return self.dicta.add_diacritics(text)
+
+    def _prepare(self, chunk: str, language: str) -> tuple[str, dict]:
+        if language == "he" and self._is_arabic(chunk):
+            language = "ar"
+        if language == "he":
+            chunk = self.diacritize(chunk)
+        return chunk, {"language": language, "speech_ratio": self._speech_token_ratio(chunk)}
 
 
 class ZonosEngine:
@@ -1251,14 +1375,27 @@ WORKERS = [
     # One process each: fast holds about twice the GPU memory for about 7 times the speed
     ("breeze", "Breeze TTS 2", "breeze", "breeze_worker.py", 30, 1800),
     ("breezefast", "Breeze TTS 2 Fast", "breeze", "breeze_worker.py --fast", 31, 1800),
-    # Its C++ server is built in the Docker image only (ZONOS3_SERVER); the worker itself needs nothing
-    # the server's env doesn't have
+    # Its C++ server is built in the Docker image, or on a Mac by tools/build_zonos3_mac.sh
+    # (ZONOS3_SERVER); the worker itself needs nothing the server's env doesn't have
     ("zonos3", "ZONOS3-Mini", "voice", "zonos3_worker.py", 32, 900),
     ("voxtream", "voxtream2-he", "voxtream", "voxtream_worker.py", 33, 900),
 ]
+# On a Mac with the 'mlx' env (requirements/mac/mlx.txt), Chatterbox, OmniVoice and Drama 3 run on
+# MLX (workers/mlx_worker.py) instead: 1.9 to 3.4 times as fast as PyTorch there, and Drama 3 at all.
+MLX = sys.platform == "darwin" and (ENVS_DIR / "mlx").exists()
+if MLX:
+    MLX_WORKERS = {
+        "omnivoice": ("omnivoice", "OmniVoice", "mlx", "mlx_worker.py --model omnivoice", 21, 600),
+        "drama": ("drama", "Fish Audio Drama 3", "mlx", "mlx_worker.py --model drama", 29, 3600),  # 24 GB download
+    }
+    WORKERS = [MLX_WORKERS.get(w[0], w) for w in WORKERS]
+    WORKERS.append(("chatterbox", "Chatterbox", "mlx", "mlx_worker.py --model chatterbox", 34, 600))
+    WORKER_OPTIONS["chatterbox"] = ChatterboxEngine.option_specs
+    # mlx-audio's OmniVoice has no denoise or postprocess switch
+    WORKER_OPTIONS["omnivoice"] = [o for o in WORKER_OPTIONS["omnivoice"] if o["key"] not in ("denoise", "postprocess")]
 ZONOS3_SERVER = Path(os.environ.get("ZONOS3_SERVER", "/opt/zonos3/zonos3-server"))
-# Engines that only exist in the Docker image: left out quietly where what they need is missing
-# (on Windows), instead of a warning at every start.
+# Engines that only exist in the Docker image (and ZONOS3-Mini on a Mac where it was built): left
+# out quietly where what they need is missing (on Windows), instead of a warning at every start.
 WORKER_NEEDS = {"zonos3": ZONOS3_SERVER, "voxtream": ENVS_DIR / "voxtream"}
 # What each worker's /info says, for listing it while it's unloaded (see the worker's own voices).
 HIGGS_PRESETS = ROOT / "models" / "higgs-voices"  # optional, see the README
@@ -1286,6 +1423,12 @@ WORKER_INFO = {
 }
 
 
+if MLX:  # none of the three has a speed setting in mlx-audio: the server stretches the audio
+    WORKER_INFO["omnivoice"] = {**WORKER_INFO["omnivoice"], "native_speed": False}
+    WORKER_INFO["chatterbox"] = {"sample_rate": 24000, "native_speed": False, "custom_voices": True,
+                                 "builtin_voices": ["default"]}
+
+
 def engine_enabled(name: str) -> bool:
     """VOICE_ENGINES, e.g. "lightblue,kokoro,qwen,magpie", limits which engines start (and so
     which models get downloaded); unset means all."""
@@ -1301,13 +1444,15 @@ def load_engines(device: str, server_port: int, zonos_url: str = ZONOS_URL) -> d
         if not engine_enabled(name) or (name in WORKER_NEEDS and not WORKER_NEEDS[name].exists()):
             continue
         try:
-            workers.append(RemoteEngine(name, label, env, script, server_port + offset, timeout, WORKER_INFO[name]))
+            kind = MlxChatterboxEngine if name == "chatterbox" else RemoteEngine
+            workers.append(kind(name, label, env, script, server_port + offset, timeout, WORKER_INFO[name]))
         except Exception as e:
             print(f"[WARN] {label} isn't available: {e}")
 
     engines = {}
-    factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("kokoro", KokoroEngine), ("piper", PiperNoaEngine),
-                 ("chatterbox", lambda: ChatterboxEngine(device))]
+    factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("bluev3", BlueV3Engine),
+                 ("kokoro", KokoroEngine), ("piper", PiperNoaEngine),
+                 *([] if MLX else [("chatterbox", lambda: ChatterboxEngine(device))])]
     if zonos_url:
         factories.append(("zonos", lambda: ZonosEngine(zonos_url)))
     for name, factory in factories:
@@ -1332,4 +1477,6 @@ def stop_workers(engines: dict) -> None:
 
 
 def default_device() -> str:
-    return "cuda" if torch.cuda.is_available() else "cpu"
+    import gpu
+
+    return gpu.device().removesuffix(":0")  # "cuda", "mps" or "cpu"

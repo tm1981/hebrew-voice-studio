@@ -109,6 +109,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 
 import backup
+import gpu
 from chatterbox_fixes import DEFAULT_TEMPERATURE
 from paths import DATA_DIR
 from engines import (
@@ -547,7 +548,7 @@ def health():
     return {
         "status": "ok",
         "device": DEVICE,
-        "gpu": torch.cuda.get_device_name(DEVICE) if "cuda" in DEVICE else None,
+        "gpu": gpu.name() if DEVICE != "cpu" else None,
         "engines": {e.name: {"label": e.label, "sample_rate": e.sample_rate} for e in engines.values()},
     }
 
@@ -1219,7 +1220,7 @@ def make_room_for(engine) -> str | None:
     from engines import OnDemand
 
     need = GPU_GB.get(engine.name)
-    if not need or not torch.cuda.is_available():
+    if not need or not gpu.available():
         return None
 
     def free_gb() -> float:
@@ -1468,24 +1469,15 @@ def check_transcript(data: bytes) -> str | None:
 # --- Status of everything, for the UI's status panel
 
 def gpu_memory() -> tuple[int, int]:
-    """(used, total) bytes on the GPU, by every process: the workers too. torch's own figure
-    covers only this process on Windows and under WSL/Docker, so ask nvidia-smi first."""
-    try:
-        uuid = str(torch.cuda.get_device_properties(0).uuid)
-        out = subprocess.run(["nvidia-smi", f"--id=GPU-{uuid}", "--query-gpu=memory.used,memory.total",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5).stdout
-        used, total = (int(float(x)) * 2**20 for x in out.strip().split(","))
-        return used, total
-    except (OSError, ValueError, subprocess.SubprocessError):
-        free, total = torch.cuda.mem_get_info()
-        return total - free, total
+    """(used, total) bytes on the GPU, by every process: the workers too (see gpu.py)."""
+    return gpu.memory()
 
 
 def gpu_summary():
-    if not torch.cuda.is_available():
+    if not gpu.available():
         return None
     used, total = gpu_memory()
-    return {"name": torch.cuda.get_device_name(0), "used_gb": round(used / 2**30, 1), "total_gb": round(total / 2**30, 1)}
+    return {"name": gpu.name(), "used_gb": round(used / 2**30, 1), "total_gb": round(total / 2**30, 1)}
 
 
 @app.get("/gpu/memory")
@@ -1862,4 +1854,10 @@ if __name__ == "__main__":
             return not any(f'"GET {path} ' in record.getMessage() for path in ("/gpu/memory", "/status", "/health"))
 
     logging.getLogger("uvicorn.access").addFilter(QuietPolling())
+    # After shutting down, uvicorn raises the SIGTERM it caught again, and Python's default action
+    # ends the process at once, without atexit: the workers were left running (with their GPU
+    # memory) when the server was stopped by kill, launchd or `docker stop`. Exit normally instead.
+    import signal
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     uvicorn.run(app, host=args.host, port=args.port)

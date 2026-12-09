@@ -1,0 +1,37 @@
+diff --git a/servers/api/openapi.json b/servers/api/openapi.json
+index ccae35d..55f3090 100644
+--- a/servers/api/openapi.json
++++ b/servers/api/openapi.json
+@@ -1516,6 +1516,14 @@
+             ],
+             "default": null
+           },
++          "min_frames": {
++            "description": "Frames to generate before the reading may end (null = no minimum).",
++            "type": [
++              "integer",
++              "null"
++            ],
++            "default": null
++          },
+           "fade_out_ms": {
+             "type": "number",
+             "default": 0.0
+diff --git a/servers/ggml/src/server/generate.cpp b/servers/ggml/src/server/generate.cpp
+index ca82e0a..9de1169 100644
+--- a/servers/ggml/src/server/generate.cpp
++++ b/servers/ggml/src/server/generate.cpp
+@@ -335,6 +335,13 @@ GeneratePlan resolve(ServerState & s, const json & body, const std::optional<std
+         if (requested <= 0) fail(400, "max_tokens must be positive.");
+         gr.max_frames = (int) std::min<int64_t>(requested, s.max_frames);
+     }
++    // min_frames (added for hebrew-voice-studio): the stop id is masked until this many frames were generated, as
++    // the speech-edit infill does; a reading that stopped while still sounding is retaken with a frame or two more.
++    if (set(body, "min_frames")) {
++        const int64_t requested = body["min_frames"].get<int64_t>();
++        if (requested < 0) fail(400, "min_frames must not be negative.");
++        gr.min_frames = (int) std::min<int64_t>(requested, gr.max_frames);
++    }
+     // silence_prefill_frames: unset = the server default, else 0..the registry maximum (never clamped).
+     gr.silence_prefill = s.silence_prefill_on ? s.silence_prefill_frames : 0;
+     if (set(body, "silence_prefill_frames")) {

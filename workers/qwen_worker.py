@@ -17,7 +17,7 @@ from huggingface_hub import hf_hub_download, snapshot_download
 
 from worker_common import serve
 
-FAST = True  # qwen_fast's CUDA-graph decode loop instead of HF generate (~20x faster)
+FAST = True  # qwen_fast's CUDA-graph decode loop instead of HF generate (~20x faster); NVIDIA only
 
 ROOT = Path(__file__).resolve().parent.parent
 # a fixed version: a repository's latest one can change under the app (see zonos3_worker.py)
@@ -25,6 +25,12 @@ BASE, BASE_REVISION = "Qwen/Qwen3-TTS-12Hz-1.7B-Base", "fd4b254389122332181a7c3d
 ADAPTER, ADAPTER_REVISION = "notmax123/QwenTTS-he-1.7B", "83edd2defecc351ab1c60f764c17c2d012d2d9ca"
 sys.path.insert(0, str(ROOT))
 from model_files import ensure as ensure_model  # noqa: E402
+import gpu  # noqa: E402
+
+DEVICE = gpu.device()  # "cuda:0", or "mps" on a Mac
+# On mps, bfloat16 and float16 garble words and can read on for minutes without stopping (Whisper
+# heard 4 of 4 test sentences right in float32, 0 of 4 in either half precision), at the same speed.
+DTYPE = torch.bfloat16 if DEVICE.startswith("cuda") else torch.float32
 
 RENIKUD = "renikud-plus/model.onnx"  # in models/, downloaded on first use
 SAMPLE_VOICES = {"female": "samples/00_female1_hebrew.wav", "male": "samples/01_male1_hebrew.wav"}
@@ -54,7 +60,7 @@ class QwenBackend:
         # Local folders, not repo ids: given an id, transformers 4.57 asks the Hub about it even
         # when the files are cached, and fails offline.
         self.tts = Qwen3TTSModel.from_pretrained(
-            snapshot_download(BASE, revision=BASE_REVISION), device_map="cuda:0", dtype=torch.bfloat16, attn_implementation="sdpa"
+            snapshot_download(BASE, revision=BASE_REVISION), device_map=DEVICE, dtype=DTYPE, attn_implementation="sdpa"
         )
         talker = PeftModel.from_pretrained(self.tts.model.talker, snapshot_download(ADAPTER, revision=ADAPTER_REVISION))
         # Merged in memory (the files stay as they are): 1.65x faster on the 5090 (0.30x -> 0.50x
@@ -62,7 +68,7 @@ class QwenBackend:
         # other languages, which this Hebrew engine doesn't use.
         self.tts.model.talker = talker.merge_and_unload()
         self.tts.model.eval()
-        if FAST:
+        if FAST and DEVICE.startswith("cuda"):
             import qwen_fast
 
             qwen_fast.install(self.tts.model).capture()
@@ -78,7 +84,7 @@ class QwenBackend:
         if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
             from qwen_tts.inference.qwen3_tts_model import VoiceClonePromptItem
 
-            embedding = torch.load(cache, map_location="cuda:0", weights_only=True)
+            embedding = torch.load(cache, map_location=DEVICE, weights_only=True).to(DTYPE)  # cached in another precision elsewhere
             prompt = [VoiceClonePromptItem(ref_code=None, ref_spk_embedding=embedding, x_vector_only_mode=True, icl_mode=False)]
         else:
             prompt = self._prompt(str(path))

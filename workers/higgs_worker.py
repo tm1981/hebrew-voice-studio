@@ -11,6 +11,7 @@ No reference transcript is passed: in testing (15 sentences, 2 voices, 2 runs) i
 Whisper's error count.
 """
 import os
+import sys
 from pathlib import Path
 
 import soundfile as sf
@@ -21,6 +22,10 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from worker_common import serve
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import gpu  # noqa: E402
+
+DEVICE = gpu.device()
 PRESETS_DIR = ROOT / "models" / "higgs-voices"
 PRESETS = ["English_Female", "English_Female2", "French_Female", "Arabic_Female", "German_Male", "Spanish_Male"]
 REPO = "multimodalart/higgs-audio-v3-tts-4b-transformers"
@@ -44,7 +49,7 @@ class HiggsBackend:
         # trust_remote_code: otherwise it stops to ask on the console (a container has none to answer)
         self.tok = AutoTokenizer.from_pretrained(REPO, revision=REVISION, trust_remote_code=True)
         self.model = AutoModelForCausalLM.from_pretrained(REPO, revision=REVISION, trust_remote_code=True,
-                                                          dtype=torch.bfloat16).to("cuda").eval()
+                                                          dtype=torch.bfloat16).to(DEVICE).eval()
         self.model.get_audio_codec()
         torch.set_float32_matmul_precision("high")
         if os.environ.get("HIGGS_NO_COMPILE", "").lower() not in ("1", "true", "yes"):

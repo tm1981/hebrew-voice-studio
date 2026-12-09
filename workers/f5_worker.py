@@ -36,6 +36,17 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from model_files import ensure as ensure_model  # noqa: E402
 from niqqud import diacritize_respecting_typed  # noqa: E402
+import gpu  # noqa: E402
+
+DEVICE = gpu.device()  # "cuda:0", or "mps" on a Mac
+# Whisper in float16 on mps comes out as "!!!!..." (see stt.py)
+ASR_DTYPE = torch.float16 if DEVICE.startswith("cuda") else torch.float32
+
+
+def _on_device(model):
+    """F5 itself picks float16 on NVIDIA only. On mps float16 reads the same words 1.8x faster
+    (0.24x -> 0.43x real time on an M5 Pro)."""
+    return model.half() if DEVICE == "mps" else model
 
 MODEL, REVISION = "Yzamari/f5tts-hebrew-v2", "d6f8a458923b9811d55571d628d41a4828168f77"  # a fixed version: a repository's latest one can change under the app (see zonos3_worker.py)
 ASR_MODEL, ASR_REVISION = "openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
@@ -121,9 +132,9 @@ class F5Backend:
         weights = Path(snapshot_download(MODEL, revision=REVISION))
         cfg = OmegaConf.load(str(files("f5_tts").joinpath("configs/F5TTS_v1_Base.yaml")))
         # vocab_file sets the text embedding size to this vocabulary (the card's "override text_num_embeds")
-        self.model = load_model(DiT, OmegaConf.to_container(cfg.model.arch), str(weights / "model.safetensors"),
-                                vocab_file=str(weights / "vocab.txt"), device="cuda")
-        self.vocoder = load_vocoder(device="cuda")
+        self.model = _on_device(load_model(DiT, OmegaConf.to_container(cfg.model.arch), str(weights / "model.safetensors"),
+                                           vocab_file=str(weights / "vocab.txt"), device=DEVICE))
+        self.vocoder = load_vocoder(device=DEVICE)
 
     def _point(self, text: str) -> str:
         return diacritize_respecting_typed(text, self.phonikud.add_diacritics).replace("|", "")  # '|' marks prefixes
@@ -186,8 +197,8 @@ class F5Backend:
             print("Loading the F5-TTS base model for English...", flush=True)
             repo, file, revision = BASE_MODEL
             cfg = OmegaConf.load(str(files("f5_tts").joinpath("configs/F5TTS_v1_Base.yaml")))
-            self.base_model = load_model(DiT, OmegaConf.to_container(cfg.model.arch),
-                                         hf_hub_download(repo, file, revision=revision), device="cuda")
+            self.base_model = _on_device(load_model(DiT, OmegaConf.to_container(cfg.model.arch),
+                                                    hf_hub_download(repo, file, revision=revision), device=DEVICE))
         return self.base_model
 
     @staticmethod
@@ -198,12 +209,12 @@ class F5Backend:
         from transformers import pipeline
 
         asr = pipeline("automatic-speech-recognition", ASR_MODEL, revision=ASR_REVISION,
-                       torch_dtype=torch.float16, device="cuda")
+                       torch_dtype=ASR_DTYPE, device=DEVICE)
         chunks = asr({"raw": audio, "sampling_rate": sr}, return_timestamps="word",
                      generate_kwargs={"task": "transcribe"})["chunks"]
         del asr
         gc.collect()
-        torch.cuda.empty_cache()
+        gpu.empty_cache()
         return chunks
 
     @staticmethod
@@ -216,11 +227,11 @@ class F5Backend:
 
         audio, sr = sf.read(str(path), dtype="float32")
         asr = pipeline("automatic-speech-recognition", ASR_MODEL, revision=ASR_REVISION,
-                       torch_dtype=torch.float16, device="cuda")
+                       torch_dtype=ASR_DTYPE, device=DEVICE)
         text = asr({"raw": audio, "sampling_rate": sr}, generate_kwargs={"language": "he", "task": "transcribe"})["text"]
         del asr
         gc.collect()
-        torch.cuda.empty_cache()
+        gpu.empty_cache()
         return text.strip()
 
     def remove_voice(self, name: str):
@@ -239,7 +250,7 @@ class F5Backend:
             (ref_audio, ref_text), model, words = self.voices[voice], self.model, self._point(text)
         wav, _, _ = infer_process(ref_audio, ref_text, words, model, self.vocoder,
                                   nfe_step=steps, cfg_strength=guidance, sway_sampling_coef=sway,
-                                  speed=speed, device="cuda", show_info=lambda *a: None)
+                                  speed=speed, device=DEVICE, show_info=lambda *a: None)
         return wav
 
 

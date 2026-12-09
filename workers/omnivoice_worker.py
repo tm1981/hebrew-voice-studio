@@ -13,11 +13,15 @@ out as an extra word ("איתן,") in front of all 8 test takes (4 sentences, 2 
 words). Here the Hebrew ivrit-ai Whisper transcribes it and the cut falls at the end of a
 whole phrase: 7 of 8 takes clean, 3 extra words in one.
 """
+import sys
 from pathlib import Path
 
 import torch
 
 from worker_common import serve
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import gpu  # noqa: E402
 
 DESIGNED_VOICES = {
     "female": ("female", 1234),
@@ -33,6 +37,10 @@ ASR_MODEL, ASR_REVISION = "ivrit-ai/whisper-large-v3-turbo", "f33172a8c3c6efbc04
 # recording came out at -25 dBFS, Chatterbox with it at -18. Clones are leveled to CLONE_RMS.
 MIN_REF_RMS = 0.1
 CLONE_RMS, PEAK_LIMIT = 0.12, 0.95  # about -18 dBFS
+DEVICE = gpu.device()
+DTYPE = torch.float16  # float32 on mps: the same readings, the same misreads, 1.5x slower
+# Whisper in float16 on a Mac (mps) hears only "!!!!" (see stt.py)
+ASR_DTYPE = torch.float16 if DEVICE.startswith("cuda") else torch.float32
 
 
 class OmniVoiceBackend:
@@ -48,7 +56,7 @@ class OmniVoiceBackend:
         from omnivoice import OmniVoice
 
         print("Loading OmniVoice...", flush=True)
-        self.model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", revision=MODEL_REVISION, device_map="cuda:0", dtype=torch.float16)
+        self.model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", revision=MODEL_REVISION, device_map=DEVICE, dtype=DTYPE)
         self.voices.update(DESIGNED_VOICES)
         self.synthesize("שלום, מה שלומך היום?", "female", 1.0)  # warm-up
 
@@ -58,7 +66,7 @@ class OmniVoiceBackend:
         cache = path.with_suffix(".omnivoice.pt")
         data = None
         if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
-            data = torch.load(cache, map_location="cuda:0", weights_only=True)
+            data = torch.load(cache, map_location=DEVICE, weights_only=True)
             if data.pop("version", 1) != PROMPT_VERSION:
                 data = None
         if data is None:
@@ -91,12 +99,12 @@ class OmniVoiceBackend:
         from transformers import pipeline
 
         asr = pipeline("automatic-speech-recognition", ASR_MODEL, revision=ASR_REVISION,
-                       dtype=torch.float16, device="cuda:0")
+                       dtype=ASR_DTYPE, device=DEVICE)
         out = asr({"raw": audio, "sampling_rate": sr}, return_timestamps=True,
                   generate_kwargs={"language": "he", "task": "transcribe"})
         del asr
         gc.collect()
-        torch.cuda.empty_cache()
+        gpu.empty_cache()
         duration = len(audio) / sr
         return [(c["timestamp"][0], c["timestamp"][1] or duration, c["text"].strip())
                 for c in out["chunks"] if c["text"].strip()]

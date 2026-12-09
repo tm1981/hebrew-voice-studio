@@ -31,8 +31,10 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git cmake build-essential ca-certificates \
  && rm -rf /var/lib/apt/lists/*
+# The patch lets a request set min_frames, which the worker uses to retake a reading that was cut off.
+COPY tools/zonos3-min-frames.patch /tmp/
 RUN git clone https://github.com/Zyphra/ZONOS3-Mini.git /src \
- && cd /src && git checkout -q b820f6da278862d7c2db3e628d21cbae85983720 \
+ && cd /src && git checkout -q b820f6da278862d7c2db3e628d21cbae85983720 && git apply /tmp/zonos3-min-frames.patch \
  && git submodule update --init servers/ggml/ggml \
  && cd servers/ggml \
  && cmake -B build -DGGML_CUDA=ON -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="86;89;120" \

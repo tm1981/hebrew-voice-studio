@@ -16,6 +16,7 @@ a cloud service.
 |---|---|---|---|---|
 | **LightBlue** (BlueTTS v2) | CPU, in the server | adam, daniel, lily, noa | yes (rough: tone only) | Very fast; the default. Reads English inside Hebrew text. |
 | **Blue 2.5** (BlueTTS v2.5) | CPU, in the server | Female (Hebrew), Christabel, Liberty, Decker, Jason | yes (voice likeness on par with LightBlue) | Newer model by LightBlue's author (more training, 7 languages in its mix); about half LightBlue's speed. |
+| **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself; niqqud you type is ignored. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. Reads "250 ₪" digit by digit (write "250 שקלים"). |
 | **Kokoro** Hebrew | CPU, in the server | shaul, plus heart, bella, emma, michael and their blends with Shaul | no | Fast and clear. Non-commercial license. |
 | **Piper noa** (Piper VITS, thewh1teagle) | CPU, in the server | noa | no | The fastest: about 25x real time on the CPU, 22 kHz. Trained on Hebrew made with Chatterbox, so it sounds like Chatterbox's voice. 0 of 15 test sentences wrong, 1 of 7 long ones. |
 | **Chatterbox** Multilingual | GPU, in the server | default | yes | Expression and voice-adherence controls. About 4x real time, about 4 GB. Also reads Arabic. |
@@ -28,7 +29,7 @@ a cloud service.
 | **Ming-3.0-tts** (inclusionAI, 0.5B) | GPU, worker process (env `ming`) | emma, george, charlotte | yes | **English only:** Hebrew text comes out as nonsense, though a recording of a Hebrew speaker works as the voice. About real time, 3.7 GB of GPU memory, 44 kHz. |
 | **Fish Audio Drama 3** (35B, 4-bit weights) | GPU, worker process (env `drama`) | a random voice | yes | Reads Hebrew and English. Very good English; in Hebrew 5 of 60 test readings had words added or dropped and 23 had a misheard word. About 1.5x real time, up to 21 GB of GPU memory, 44 kHz. The first start downloads about 40 GB. |
 | **Breeze TTS 2 / Fast** (BreezeBlue) | GPU, worker process (env `breeze`) | a random voice, a new one for each sentence | yes | **English only**, like Ming. The normal mode takes about 2.5 s per second of audio and 9.2 GB of GPU memory; Fast about 3x real time and 16 to 19 GB. Can follow a written description of the voice. |
-| **ZONOS3-Mini** (Zyphra, 800M) | GPU, **Docker image only** (its C++ server is built there) | none: recorded voices only | yes | Reads Hebrew well with a voice recorded in Hebrew (1 of 30 test readings had words added or dropped); its own English voices babble in Hebrew, so they aren't offered. About 7x real time, 3.4 GB of GPU memory, 44 kHz. |
+| **ZONOS3-Mini** (Zyphra, 800M) | GPU, **Docker image or Mac** (its C++ server is built there, or [on the Mac](#macos-apple-silicon)) | none: recorded voices only | yes | Reads Hebrew well with a voice recorded in Hebrew (1 of 30 test readings had words added or dropped); its own English voices babble in Hebrew, so they aren't offered. The model often stops a moment before the last sound has died away; such a reading is made again with the same seed and the end held off a little (a small patch to its server, `tools/zonos3-min-frames.patch`), which fixed all 15 of 24 test readings that needed it. About 7x real time on an RTX 5090 before that fix, which makes about 6 in 10 readings twice (on a Mac it went from 17x to 10x). 3.4 GB of GPU memory, 44 kHz. |
 | **voxtream2-he** (flowty1, 0.5B) | GPU, **Docker image only** (env `voxtream`) | none: recorded voices only | yes | A Hebrew fine-tune of the streaming model Voxtream 2. About 4x real time, 2.5 GB. Its own page says the output is not always stable; the recording is cleaned first (Sidon), which removed the errors and the background sound in testing. |
 | **Zonos-Hebrew** | GPU, Docker on another machine | default | yes | Optional, off by default. Hebrew only; has emotions. |
 
@@ -59,6 +60,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 |---|---|
 | `lightblue` | LightBlue |
 | `blue25` | Blue 2.5 |
+| `bluev3` | BlueV3 |
 | `kokoro` | Kokoro Hebrew |
 | `piper` | Piper noa |
 | `chatterbox` | Chatterbox Multilingual |
@@ -73,7 +75,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 | `drama` | Fish Audio Drama 3 |
 | `breeze` | Breeze TTS 2 |
 | `breezefast` | Breeze TTS 2 Fast |
-| `zonos3` | ZONOS3-Mini (Docker image only) |
+| `zonos3` | ZONOS3-Mini (Docker image, or a Mac) |
 | `voxtream` | voxtream2-he (Docker image only) |
 | `zonos` | Zonos-Hebrew (also needs `ZONOS_URL`) |
 
@@ -88,10 +90,11 @@ image as it is. The only things outside it are the conda environments themselves
 ## Requirements
 
 - Windows 10/11 (developed and tested on Windows 11). Linux should work for everything
-  except the `.bat` files, but is untested.
+  except the `.bat` files, but is untested. On a Mac, the CPU engines run: see
+  [macOS](#macos-apple-silicon).
 - An NVIDIA GPU for Chatterbox, OmniVoice, Higgs, QwenTTS-he, Magpie and F5-TTS: about 23 GB
   with all of them loaded. Tested on an RTX 5090 (32 GB), which needs the CUDA 12.8 build of PyTorch.
-  LightBlue, Blue 2.5, Kokoro and Piper noa run on the CPU.
+  LightBlue, Blue 2.5, BlueV3, Kokoro and Piper noa run on the CPU.
 - [Miniconda](https://docs.anaconda.com/miniconda/) (or Anaconda) and Git.
 - About 50 GB of disk for all models (most of it for Chatterbox, OmniVoice, Higgs,
   QwenTTS-he, Magpie and F5-TTS in `models\hf`), plus 25 GB for Drama 3 (with 40 GB free for its
@@ -266,6 +269,60 @@ drops it again.
 Instead of the web UI you can also use the `ZONOS_URL` environment variable, or
 `start.bat --zonos-url <address>` for one run. The order is: `--zonos-url`, then the address
 saved in the web UI, then `ZONOS_URL`. Without any of them, Zonos is not used.
+
+## macOS (Apple Silicon)
+
+The whole app runs on a Mac: the web UI, library, long documents, the OpenAI-compatible API and
+the Wyoming port for Home Assistant. GPU engines run on the Mac's GPU, through PyTorch's `mps`
+or, for Chatterbox, OmniVoice and Drama 3, through Apple's [MLX](https://github.com/ml-explore/mlx)
+([mlx-audio](https://github.com/Blaizzy/mlx-audio)) when the `mlx` env is installed. The GPU
+shares the system memory: the GPU memory meter and the unloading of idle engines go by the whole
+machine's memory. Tested on an M5 Pro (64 GB):
+
+| Engine | Speed (times real time) | Notes |
+|---|---|---|
+| LightBlue, Blue 2.5, Kokoro | 7 to 13x | CPU, as on Windows. |
+| BlueV3 | about 21x | CPU. 538 MB download on first use. |
+| Chatterbox (MLX) | about 1.8x (2.3x with the default voice) | Resemble's multilingual v3 (v2 elsewhere), with the same Dicta niqqud and run-on guard. 2 small misreads in 4 test sentences, as with PyTorch. Without the `mlx` env it runs on PyTorch at about 0.6x. |
+| QwenTTS-he | about 0.45x | float32: in bfloat16 or float16 it garbles words on a Mac. The fast decode loop is NVIDIA-only. |
+| F5-TTS Hebrew | about 0.85x | float16 (1.8x faster than float32, same words), and 16 steps by default instead of 32: twice as fast, and Whisper heard almost the same words (Steps in the Advanced panel). |
+| Speech-to-text | about 10x | float32: in float16 Whisper writes only "!!!!" on a Mac. |
+| ZONOS3-Mini | about 10x | Its C++ server built with Metal (below). 4 of 4 test sentences read right. 17x before the fix for cut-off endings, which makes about 6 in 10 readings twice; run `tools/build_zonos3_mac.sh` again after updating, or endings stay cut off. |
+| OmniVoice (MLX) | about 7.9x (5.4x with a recorded voice) | Through PyTorch, 2.2x and 1.1x. In 4 test sentences it misheard a few more words than PyTorch did with a recorded voice; the Denoise and Postprocess switches aren't there. |
+| Fish Audio Drama 3 (MLX) | about 1.7x | mlx-community's 4-bit build: a 24 GB download, up to 26 GB of memory, about 15 s to load. 2 of 4 test sentences word for word, 2 with one misheard word. Not available through PyTorch on a Mac. |
+| Higgs | about 0.7x | bfloat16, as on NVIDIA. 4 of 4 read word for word. Compiling adds about a minute to loading for 13% more speed. |
+| Magpie-TTS Hebrew | about 0.5x | On the CPU: the Mac's GPU was slower (0.39x), since each step runs many tiny operations. 12 of 12 test sentences word for word (Whisper wrote one number as digits). English words inside Hebrew work ("WhatsApp"; "iPhone" came out as "afon"). |
+| VibeVoice 1.5B | about 0.3x | float32: in bfloat16 it babbles on a Mac. English test sentences. |
+| VibeVoice 7B | about 0.14x | float32, which takes about 30 GB of the shared memory. 4 of 4 read right. |
+
+Ming, Breeze and voxtream2-he haven't been tried on a Mac (Breeze needs NVIDIA).
+
+The envs are [uv](https://docs.astral.sh/uv/) venvs in `~/.voice-envs/<env>` instead of conda
+(set `VOICE_ENVS` to use another folder):
+
+```bash
+brew install uv
+uv python install 3.12
+uv venv --python 3.12 ~/.voice-envs/voice
+uv pip install --python ~/.voice-envs/voice/bin/python --no-deps -r requirements/mac/voice.txt
+~/.voice-envs/voice/bin/python tools/fetch_vendor.py
+# optional, one env per engine group, e.g. f5 (F5-TTS Hebrew):
+uv venv --python 3.12 ~/.voice-envs/f5
+uv pip install --python ~/.voice-envs/f5/bin/python --no-deps -r requirements/mac/f5.txt
+# the same for qwentts (QwenTTS-he), magpie (Magpie-TTS Hebrew), omnivoice (VibeVoice, and OmniVoice without mlx) and higgs (Higgs)
+# mlx: Chatterbox, OmniVoice and Drama 3 on MLX, faster (recorded voices also use the voice env's Whisper)
+uv venv --python 3.12 ~/.voice-envs/mlx
+uv pip install --python ~/.voice-envs/mlx/bin/python --no-deps -r requirements/mac/mlx.txt
+# ZONOS3-Mini: build its server (needs Xcode, about two minutes) and ffmpeg, which reads your recordings
+brew install ffmpeg
+tools/build_zonos3_mac.sh
+VOICE_ENGINES=lightblue,blue25,bluev3,kokoro,chatterbox,f5,qwen,omnivoice,magpie,higgs,vibevoice,zonos3,drama ./start.sh
+```
+
+`start.sh` takes the same options as `start.bat` (`--port`, `--no-auth`...). The files in
+`requirements/mac/` have the same versions as those in `requirements/linux/`, with the macOS
+builds of torch and onnxruntime and no NVIDIA packages (`mlx.txt` is Mac-only). Stop the server with Ctrl+C or `kill`:
+either stops the workers with it.
 
 ## Docker
 
@@ -466,7 +523,7 @@ being written. For quick announcements:
 
 - Tick **Keep loaded** for the GPU engine you use (Settings): it loads when the server
   starts and isn't unloaded for being idle, so announcements don't wait 10-60 seconds for a
-  model. The CPU engines (LightBlue, Blue 2.5, Kokoro, Piper noa) are always ready.
+  model. The CPU engines (LightBlue, Blue 2.5, BlueV3, Kokoro, Piper noa) are always ready.
 - Wyoming has no API key, so it lets in only the clients the HTTP API lets in without one:
   this machine and the home network (neither with `--lan-needs-key`, and never Docker's
   gateway address). To allow exactly some addresses instead, set e.g.
@@ -594,7 +651,7 @@ consent of the person whose voice it is.
 | VibeVoice | `vibevoice/VibeVoice-1.5B-hf` and `vibevoice/VibeVoice-7B-hf` (Microsoft's VibeVoice in Transformers format); sample voices from `bezzam/vibevoice_samples` | MIT | [1.5B](https://huggingface.co/vibevoice/VibeVoice-1.5B-hf) · [7B](https://huggingface.co/vibevoice/VibeVoice-7B-hf) · [code](https://github.com/microsoft/VibeVoice) |
 | F5-TTS Hebrew | Hebrew fine-tune `Yzamari/f5tts-hebrew-v2` of F5-TTS v1 Base, with the Vocos vocoder `charactr/vocos-mel-24khz` | Apache 2.0 (the F5-TTS v1 Base weights it starts from are CC BY-NC 4.0, so commercial use is unclear) | [model](https://huggingface.co/Yzamari/f5tts-hebrew-v2) · [code](https://github.com/SWivid/F5-TTS) |
 | Ming-3.0-tts | `inclusionAI/Ming-3.0-tts-0.5B` | MIT | [model](https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B) · [code](https://github.com/inclusionAI/Ming-3.0-tts) |
-| Fish Audio Drama 3 | `fishaudio/drama-3`, run through [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (GPL-3.0) and [ComfyUI-Drama3](https://github.com/PedroMarinhoDev/ComfyUI-Drama3) | **Fish Audio Community License:** personal and non-commercial use; no cloning of a real person's voice without their consent | [model](https://huggingface.co/fishaudio/drama-3) |
+| Fish Audio Drama 3 | `fishaudio/drama-3` (on a Mac, `mlx-community/fish-audio-drama-3-4bit`), run through [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (GPL-3.0) and [ComfyUI-Drama3](https://github.com/PedroMarinhoDev/ComfyUI-Drama3) | **Fish Audio Community License:** personal and non-commercial use; no cloning of a real person's voice without their consent | [model](https://huggingface.co/fishaudio/drama-3) |
 | Breeze TTS 2 | `BreezeBlue/Breeze-TTS-2` | **Research and non-commercial** (weights); Apache 2.0 (code); consent needed to clone a voice | [model](https://huggingface.co/BreezeBlue/Breeze-TTS-2) · [code](https://github.com/breezeblue-ai/breeze-tts) |
 | ZONOS3-Mini | `Zyphra/ZONOS3-Mini` (the quantized GGUF files), run by its own C++/ggml server | Apache 2.0 | [model](https://huggingface.co/Zyphra/ZONOS3-Mini) · [code](https://github.com/Zyphra/ZONOS3-Mini) |
 | voxtream2-he | Hebrew fine-tune `flowty1/voxtream2-he` of `herimor/voxtream2`, with the Mimi codec, the ReDimNet speaker encoder and the Sidon speech enhancer | **GPL-3.0** (the parts keep their own licenses) | [model](https://huggingface.co/flowty1/voxtream2-he) · [code](https://github.com/flowtyone/voxtream2-he) |
@@ -608,11 +665,12 @@ consent of the person whose voice it is.
 |---|---|---|---|
 | Niqqud for Chatterbox | DictaBERT char menaked, ONNX export (`dicta-1.0.int8.onnx`) | CC BY 4.0 (Dicta's model) | [ONNX](https://github.com/thewh1teagle/dicta-onnx) · [original](https://huggingface.co/dicta-il/dictabert-large-char-menaked) |
 | Niqqud and phonemes for Kokoro | Phonikud (`phonikud-1.0.int8.onnx`) | No license stated; see the project | [model](https://huggingface.co/thewh1teagle/phonikud-onnx) · [code](https://github.com/thewh1teagle/phonikud) |
+| BlueV3 | BlueV3 ONNX (`notmax123/BlueV3-onnx`, v3.0.1), same author, run with the `blue-onnx` package; English, German, Spanish, Italian and Russian phonemes by polyg2p (Apache-2.0) | MIT, except the audio decoder (OpenRAIL-M, use restrictions in its `LICENSE.OpenRAIL-M`) and the German and Italian pronunciation lexicons (CC BY-SA, from Wiktionary); see the bundle's `LICENSES.md` | [model](https://huggingface.co/notmax123/BlueV3-onnx) · [code](https://github.com/maxmelichov/BlueTTS) |
 | Turning a recording into a Blue 2.5 voice | BlueCodec (`notmax123/blue-codec`, `model.safetensors`), same author | MIT | [model](https://huggingface.co/notmax123/blue-codec) · [code](https://github.com/maxmelichov/blue-codec) |
-| Hebrew phonemes for LightBlue, Blue 2.5 and Piper noa | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
+| Hebrew phonemes for LightBlue, Blue 2.5, BlueV3 and Piper noa | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
 | Transcribing cloned-voice recordings for OmniVoice | Whisper large-v3 turbo (`openai/whisper-large-v3-turbo`) | MIT | [model](https://huggingface.co/openai/whisper-large-v3-turbo) |
 | Chatterbox's sample voice (`female1.wav`) | phonikud-chatterbox | No license stated; see the project | [code](https://github.com/thewh1teagle/phonikud-chatterbox) |
 
-The Blue 2.5 voices Christabel, Liberty, Decker and Jason come from LibriTTS-R readers
-(CC BY 4.0, Google LLC). The interface fonts (Heebo, Noto Serif Hebrew and the others in
+The Blue 2.5 voices Christabel, Liberty, Decker and Jason, and all 15 BlueV3 voices, come from
+LibriTTS-R readers (CC BY 4.0, Google LLC). The interface fonts (Heebo, Noto Serif Hebrew and the others in
 the font menu) are under the SIL Open Font License.
