@@ -1056,6 +1056,7 @@ WORKER_OPTIONS = {
 }
 WORKER_OPTIONS["zonos3"] = [SEED]
 WORKER_OPTIONS["voxtream"] = [toggle("clean", True), SEED]  # clean: Sidon on the voice's recording
+WORKER_OPTIONS["voxtream3"] = [SEED]
 WORKER_OPTIONS["vibevoice7b"] = WORKER_OPTIONS["vibevoice"]
 WORKER_OPTIONS["breezefast"] = WORKER_OPTIONS["breeze"]
 
@@ -1073,6 +1074,7 @@ class RemoteEngine(OnDemand):
     ONE_LANGUAGE = {"f5"}  # two models, Hebrew and English: a sentence mixing them comes out wrong
     ENGLISH_ONLY = {"vibevoice", "vibevoice7b"}  # trained on English and Chinese, Hebrew is accented
     NO_HEBREW = {"ming", "breeze", "breezefast"}  # Hebrew text comes out as nonsense
+    STRIPS_NIQQUD = {"voxtream3"}  # its phonemizer removes typed niqqud
     # QwenTTS-he ends a reading by itself after about 13 s, with or without the fast decode loop.
     # All 24 readings of up to 150 characters finished; at 170 the clone stopped early on both test texts.
     MAX_CHARS = {"qwen": 120}
@@ -1083,6 +1085,7 @@ class RemoteEngine(OnDemand):
         self.one_language = name in self.ONE_LANGUAGE
         self.english_only = name in self.ENGLISH_ONLY
         self.no_hebrew = name in self.NO_HEBREW
+        self.strips_niqqud = name in self.STRIPS_NIQQUD
         self.option_specs = WORKER_OPTIONS.get(name, [])
         self.env, self.script, self.port = env, script, port
         self.url = f"http://127.0.0.1:{port}"
@@ -1360,7 +1363,7 @@ ZONOS_URL = os.environ.get("ZONOS_URL", "")
 WORKERS = [
     # name, label, conda env, script (and its arguments), port offset from the server's port,
     # startup timeout (first run downloads/loads weights). Offsets keep each server instance's
-    # workers apart: server 8010 -> workers 8031 to 8041.
+    # workers apart: server 8010 -> workers 8031 to 8045 (34 is Chatterbox on a Mac).
     ("omnivoice", "OmniVoice", "omnivoice", "omnivoice_worker.py", 21, 600),
     ("higgs", "Higgs", "higgs", "higgs_worker.py", 22, 600),
     ("qwen", "QwenTTS-he", "qwentts", "qwen_worker.py", 23, 600),
@@ -1379,6 +1382,7 @@ WORKERS = [
     # (ZONOS3_SERVER); the worker itself needs nothing the server's env doesn't have
     ("zonos3", "ZONOS3-Mini", "voice", "zonos3_worker.py", 32, 900),
     ("voxtream", "voxtream2-he", "voxtream", "voxtream_worker.py", 33, 900),
+    ("voxtream3", "VoXtream3", "voxtream3", "voxtream3_worker.py", 35, 900),
 ]
 # On a Mac with the 'mlx' env (requirements/mac/mlx.txt), Chatterbox, OmniVoice and Drama 3 run on
 # MLX (workers/mlx_worker.py) instead: 1.9 to 3.4 times as fast as PyTorch there, and Drama 3 at all.
@@ -1394,9 +1398,11 @@ if MLX:
     # mlx-audio's OmniVoice has no denoise or postprocess switch
     WORKER_OPTIONS["omnivoice"] = [o for o in WORKER_OPTIONS["omnivoice"] if o["key"] not in ("denoise", "postprocess")]
 ZONOS3_SERVER = Path(os.environ.get("ZONOS3_SERVER", "/opt/zonos3/zonos3-server"))
-# Engines that only exist in the Docker image (and ZONOS3-Mini on a Mac where it was built): left
-# out quietly where what they need is missing (on Windows), instead of a warning at every start.
-WORKER_NEEDS = {"zonos3": ZONOS3_SERVER, "voxtream": ENVS_DIR / "voxtream"}
+# Engines that only exist in the Docker image (and ZONOS3-Mini on a Mac where it was built), or whose
+# env may not have been made: left out quietly where what they need is missing, instead of a
+# warning at every start.
+WORKER_NEEDS = {"zonos3": ZONOS3_SERVER, "voxtream": ENVS_DIR / "voxtream",
+                "voxtream3": ENVS_DIR / "voxtream3"}
 # What each worker's /info says, for listing it while it's unloaded (see the worker's own voices).
 HIGGS_PRESETS = ROOT / "models" / "higgs-voices"  # optional, see the README
 VIBEVOICE_INFO = {"sample_rate": 24000, "native_speed": False, "custom_voices": True,
@@ -1420,6 +1426,7 @@ WORKER_INFO = {
     "breezefast": BREEZE_INFO,
     "zonos3": {"sample_rate": 44100, "native_speed": True, "custom_voices": True, "builtin_voices": []},
     "voxtream": {"sample_rate": 24000, "native_speed": False, "custom_voices": True, "builtin_voices": []},
+    "voxtream3": {"sample_rate": 24000, "native_speed": True, "custom_voices": True, "builtin_voices": []},
 }
 
 

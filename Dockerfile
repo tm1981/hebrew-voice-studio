@@ -73,7 +73,7 @@ COPY requirements/linux/ /tmp/req/
 RUN --mount=from=ghcr.io/astral-sh/uv:0.13.6,source=/uv,target=/usr/local/bin/uv \
     set -eux; \
     uv python install 3.12.16; \
-    for env in voice omnivoice higgs qwentts magpie f5 ming drama breeze voxtream; do \
+    for env in voice omnivoice higgs qwentts magpie f5 ming drama breeze voxtream voxtream3; do \
         uv venv --python 3.12.16 "/opt/envs/$env"; \
         uv pip install --python "/opt/envs/$env/bin/python" --no-deps -r "/tmp/req/$env.txt"; \
     done; \
@@ -90,6 +90,9 @@ RUN apt-get update \
 # which was slow enough (minutes) to look like Chatterbox hanging on every new container.
 # (The zip stays: it's what the splitter checks for before downloading again.)
 RUN /opt/envs/voice/bin/python -c "from spacy_pkuseg import pkuseg; pkuseg()"
+
+# The same for VoXtream3's Arabic: its vowel-mark model (72 MB) downloads into the package's own folder.
+RUN /opt/envs/voxtream3/bin/python -c "from catt_tashkeel import CATTEncoderOnly; CATTEncoderOnly()"
 
 COPY --from=zonos3 /opt/zonos3 /opt/zonos3
 

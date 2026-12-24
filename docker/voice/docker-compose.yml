@@ -27,7 +27,7 @@ services:
       # the free GPU memory, idle ones are unloaded first, and unused ones unload by themselves
       # after 30 minutes (web UI: Server status). Names: lightblue, blue25, bluev3, kokoro, piper, chatterbox,
       # omnivoice, higgs, qwen, magpie, f5, vibevoice, vibevoice7b, ming, drama, breeze, breezefast,
-      # zonos3, voxtream, zonos (needs ZONOS_URL too). The README lists what each name is.
+      # zonos3, voxtream, voxtream3, zonos (needs ZONOS_URL too). The README lists what each name is.
       # - VOICE_ENGINES=lightblue,blue25,kokoro,chatterbox,qwen,magpie,f5
       # Optional Zonos-Hebrew (it already runs on this host, port 7860). If both containers are on
       # the same compose network (e.g. the zonos-hebrew service added to this file) use the service

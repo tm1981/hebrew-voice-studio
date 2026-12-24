@@ -31,9 +31,10 @@ a cloud service.
 | **Breeze TTS 2 / Fast** (BreezeBlue) | GPU, worker process (env `breeze`) | a random voice, a new one for each sentence | yes | **English only**, like Ming. The normal mode takes about 2.5 s per second of audio and 9.2 GB of GPU memory; Fast about 3x real time and 16 to 19 GB. Can follow a written description of the voice. |
 | **ZONOS3-Mini** (Zyphra, 800M) | GPU, **Docker image or Mac** (its C++ server is built there, or [on the Mac](#macos-apple-silicon)) | none: recorded voices only | yes | Reads Hebrew well with a voice recorded in Hebrew (1 of 30 test readings had words added or dropped); its own English voices babble in Hebrew, so they aren't offered. The model often stops a moment before the last sound has died away; such a reading is made again with the same seed and the end held off a little (a small patch to its server, `tools/zonos3-min-frames.patch`), which fixed all 15 of 24 test readings that needed it. About 7x real time on an RTX 5090 before that fix, which makes about 6 in 10 readings twice (on a Mac it went from 17x to 10x). 3.4 GB of GPU memory, 44 kHz. |
 | **voxtream2-he** (flowty1, 0.5B) | GPU, **Docker image only** (env `voxtream`) | none: recorded voices only | yes | A Hebrew fine-tune of the streaming model Voxtream 2. About 4x real time, 2.5 GB. Its own page says the output is not always stable; the recording is cleaned first (Sidon), which removed the errors and the background sound in testing. |
+| **VoXtream3** (KTH) | GPU, worker process (env `voxtream3`) | none: recorded voices only | yes | The successor of the model under voxtream2-he, with 80 languages; the app sends it Hebrew, English and Arabic. 3 of 135 short test readings and 1 of 42 long ones had words added or dropped. About 6x real time, 2.5 GB, 24 kHz. Its own pace is slow (about 0.88x the other engines'), so its readings are sped up by 15%. Ignores typed niqqud; acronyms with gershayim (מכ"ם) can come out garbled. Non-commercial license. |
 | **Zonos-Hebrew** | GPU, Docker on another machine | default | yes | Optional, off by default. Hebrew only; has emotions. |
 
-Chatterbox also reads Arabic. It finds Arabic by itself in each sentence, so there's nothing to
+Chatterbox and VoXtream3 also read Arabic. They find Arabic by themselves in each sentence, so there's nothing to
 choose, and Hebrew, English and Arabic sentences can share one text. Numbers, dates, times
 and phone numbers in Arabic sentences become Arabic words. The other engines haven't been tested with Arabic.
 
@@ -77,6 +78,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 | `breezefast` | Breeze TTS 2 Fast |
 | `zonos3` | ZONOS3-Mini (Docker image, or a Mac) |
 | `voxtream` | voxtream2-he (Docker image only) |
+| `voxtream3` | VoXtream3 |
 | `zonos` | Zonos-Hebrew (also needs `ZONOS_URL`) |
 
 If you set `VOICE_ENGINES` and want Zonos, include `zonos` in the list. A misspelled name gives
@@ -256,7 +258,19 @@ The first start downloads the 7.2 GB model into `models\hf`. Its code is in `ven
 seconds slower and holds about twice the GPU memory. The default voice changes with every
 sentence, so use a recorded voice or a voice description for anything longer.
 
-### 11. Zonos-Hebrew (optional, off by default)
+### 11. VoXtream3 (optional)
+
+```bat
+conda create -y -n voxtream3 python=3.12
+conda activate voxtream3
+pip install --no-deps -r requirements\voxtream3.lock.txt
+```
+
+The first start downloads the model (about 1 GB) and its audio codec into `models\hf`, and its speaker
+encoder into `models\torch`. The first Arabic sentence downloads a 72 MB model that adds the vowel
+marks, into the env itself. It has no voices of its own: it clones each voice in `voices\`.
+
+### 12. Zonos-Hebrew (optional, off by default)
 
 Zonos runs in Docker on a machine with an NVIDIA GPU (an RTX 3090 here).
 `docker\zonos-hebrew\docker-compose.yml` has the stack and instructions for Portainer.
@@ -295,7 +309,7 @@ machine's memory. Tested on an M5 Pro (64 GB):
 | VibeVoice 1.5B | about 0.3x | float32: in bfloat16 it babbles on a Mac. English test sentences. |
 | VibeVoice 7B | about 0.14x | float32, which takes about 30 GB of the shared memory. 4 of 4 read right. |
 
-Ming, Breeze and voxtream2-he haven't been tried on a Mac (Breeze needs NVIDIA).
+Ming, Breeze, voxtream2-he and VoXtream3 haven't been tried on a Mac (Breeze needs NVIDIA).
 
 The envs are [uv](https://docs.astral.sh/uv/) venvs in `~/.voice-envs/<env>` instead of conda
 (set `VOICE_ENVS` to use another folder):
@@ -655,6 +669,7 @@ consent of the person whose voice it is.
 | Breeze TTS 2 | `BreezeBlue/Breeze-TTS-2` | **Research and non-commercial** (weights); Apache 2.0 (code); consent needed to clone a voice | [model](https://huggingface.co/BreezeBlue/Breeze-TTS-2) · [code](https://github.com/breezeblue-ai/breeze-tts) |
 | ZONOS3-Mini | `Zyphra/ZONOS3-Mini` (the quantized GGUF files), run by its own C++/ggml server | Apache 2.0 | [model](https://huggingface.co/Zyphra/ZONOS3-Mini) · [code](https://github.com/Zyphra/ZONOS3-Mini) |
 | voxtream2-he | Hebrew fine-tune `flowty1/voxtream2-he` of `herimor/voxtream2`, with the Mimi codec, the ReDimNet speaker encoder and the Sidon speech enhancer | **GPL-3.0** (the parts keep their own licenses) | [model](https://huggingface.co/flowty1/voxtream2-he) · [code](https://github.com/flowtyone/voxtream2-he) |
+| VoXtream3 | `herimor/voxtream3`, by KTH, with the Mimi codec, the ReDimNet2 speaker encoder, ReNikud (Hebrew phonemes) and CATT (Arabic vowel marks) | **CC BY-NC 4.0** (non-commercial; the parts keep their own licenses) | [model](https://huggingface.co/herimor/voxtream3) · [code](https://github.com/herimor/voxtream) |
 | Zonos (optional) | Zonos-Hebrew (`notmax123/Zonos-Hebrew`), built on Zyphra's Zonos | **CC BY-NC 4.0** (non-commercial) | [model](https://huggingface.co/notmax123/Zonos-Hebrew) · [code](https://github.com/maxmelichov/Zonos-Hebrew) |
 | Speech-to-text | Hebrew fine-tune `ivrit-ai/whisper-large-v3-turbo` of OpenAI's Whisper large-v3-turbo | Apache 2.0 | [model](https://huggingface.co/ivrit-ai/whisper-large-v3-turbo) |
 | Speech detection | Silero VAD | MIT | [code](https://github.com/snakers4/silero-vad) |

@@ -179,5 +179,16 @@
     "gpu_gb": 3,
     "tested": {"en": "Words added or dropped in 18 of 180 sentences with three recorded voices, about 1 in 10, steady over 60 sentences in a row. It used to fall apart after a long reading (11 of 15 wrong); that is fixed. A reading that drags is cut off and read again.", "he": "מילים נוספו או נשמטו ב־18 מתוך 180 משפטים עם שלושה קולות מוקלטים, בערך 1 מכל 10, יציב לאורך 60 משפטים ברצף. בעבר הוא התפרק אחרי הקראה ארוכה (11 מתוך 15 שגויים); זה תוקן. הקראה שנמרחת נקטעת ומוקראת מחדש."},
     "yours": {"en": "Was slow, stuttered at times and fell apart after a few sentences, before the fix.", "he": "היה איטי, גמגם לפעמים והתפרק אחרי כמה משפטים, לפני התיקון."}
+  },
+  "voxtream3": {
+    "hebrew": {"en": "Good", "he": "טובה"},
+    "english": {"en": "Reads it, also inside Hebrew", "he": "קורא, גם בתוך עברית"},
+    "arabic": {"en": "Reads it, found by itself in each sentence. Whisper heard about 92% of words in standard Arabic.", "he": "קורא, מזהה לבד בכל משפט. Whisper שמע כ־92% מהמילים בערבית תקנית."},
+    "clone": {"en": "Recorded voices only", "he": "רק קולות מוקלטים"},
+    "speed": {"en": "About 6× real time", "he": "בערך פי 6 מזמן אמת"},
+    "memory": {"en": "About 2.5 GB", "he": "בערך 2.5 GB"},
+    "gpu_gb": 3,
+    "tested": {"en": "Words added or dropped in 3 of 135 short readings and 1 of 42 long ones with three recorded voices. Acronyms with gershayim can come out garbled. Typed niqqud is ignored.", "he": "מילים נוספו או נשמטו ב־3 מתוך 135 הקראות קצרות וב־1 מתוך 42 ארוכות, עם שלושה קולות מוקלטים. ראשי תיבות עם גרשיים יוצאים לפעמים משובשים. ניקוד שמקלידים לא נלקח בחשבון."},
+    "yours": {"en": "Generally fine, but slow, before its pace was raised by 15%.", "he": "בסך הכול בסדר, אבל איטי, לפני שהקצב הועלה ב־15%."}
   }
 }
