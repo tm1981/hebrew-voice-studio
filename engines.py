@@ -40,6 +40,7 @@ import requests
 import soundfile as sf
 import torch
 
+import hebrew_phonemes
 from niqqud import diacritize_respecting_typed, strip_niqqud
 
 from model_files import ensure as ensure_model
@@ -261,6 +262,7 @@ def text(key: str, default: str = "", limit: int = 300) -> dict:
 
 
 SEED = {"key": "seed", "type": "seed", "default": None}  # None: random (or the engine's fixed seed)
+PHONEMES = choice("phonemes", list(hebrew_phonemes.FILES), hebrew_phonemes.DEFAULT)
 
 
 # F5 on a Mac: almost all its time is the flow model's steps, and 16 read like 32 at twice the speed
@@ -493,7 +495,7 @@ class LightBlueEngine:
 
     @property
     def option_specs(self) -> list[dict]:
-        return [rng("steps", self.total_steps, *self.steps_range, 1), rng("guidance", self.cfg_scale, 1.0, 8.0, 0.5), SEED]
+        return [PHONEMES, rng("steps", self.total_steps, *self.steps_range, 1), rng("guidance", self.cfg_scale, 1.0, 8.0, 0.5), SEED]
 
     onnx_source = "blue-onnx-v2"  # model_files.SOURCES key for onnx_dir
 
@@ -518,9 +520,7 @@ class LightBlueEngine:
         self.tts = self._load_tts()
         # RenikudPlus ignores niqqud in its input by default; "use" makes typed niqqud
         # decide the reading (per word), and leaves unpointed text as before.
-        from renikud_onnx import G2P
-
-        self.tts.g2p.renikud = G2P(str(self.renikud_model), niqqud="use")
+        self.tts.g2p.renikud = self._phonemizer()
         self.sample_rate = self.tts.sample_rate
         self.lock = threading.Lock()
         self.voices = {p.stem: load_voice_style([str(p)]) for p in sorted(self.voices_dir.glob("*.json"))}
@@ -570,8 +570,12 @@ class LightBlueEngine:
         with self.lock:
             self.voices.pop(name, None)
 
-    def diacritize(self, text: str) -> str:
-        return self.tts.g2p._load_renikud().vocalize(text)
+    @staticmethod
+    def _phonemizer(phonemes=hebrew_phonemes.DEFAULT):
+        return hebrew_phonemes.load(phonemes, niqqud="use")
+
+    def diacritize(self, text: str, phonemes=hebrew_phonemes.DEFAULT) -> str:
+        return self._phonemizer(phonemes).vocalize(text)
 
     # Text with no Hebrew: LightBlue's lang="en" mode reads short sentences unevenly ("Good
     # night." at a third of the usual loudness, now and then almost silent), while the same
@@ -600,9 +604,12 @@ class LightBlueEngine:
         loud = np.flatnonzero(np.abs(audio) > 0.01 * (np.max(np.abs(audio)) or 1))
         return audio[: loud[-1] + int(self.sample_rate * 0.08)] if loud.size else audio
 
-    def synthesize(self, text, voice, speed, language="he", steps=None, guidance=None, seed=None, **_):
+    def synthesize(self, text, voice, speed, language="he", steps=None, guidance=None, seed=None,
+                   phonemes=hebrew_phonemes.DEFAULT, **_):
         text, language = self.tag_languages(self.pad_ending(text), language)
+        phonemizer = self._phonemizer(phonemes)  # before the lock: the first use may download it
         with self.lock:
+            self.tts.g2p.renikud = phonemizer
             if seed is not None:
                 np.random.seed(seed)  # the flow starts from np.random noise
             audio = self._generate(text, language, voice, speed, steps or self.total_steps, guidance or self.cfg_scale)
@@ -773,7 +780,7 @@ class BlueV3Engine:
     onnx_dir = ROOT / "models" / "bluev3" / "onnx"
     voices_dir = ROOT / "models" / "bluev3" / "voices"
     LANGUAGES = {"he", "en", "de", "es", "it", "ru"}  # Yiddish needs the bundle's frontend/yi, not fetched
-    option_specs = [rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]  # the bundle's 8 and 4.0
+    option_specs = [PHONEMES, rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]  # the bundle's 8 and 4.0
 
     def __init__(self):
         ensure_model("bluev3", "bluev3/onnx/tts.json")
@@ -819,10 +826,13 @@ class BlueV3Engine:
     def diacritize(self, text: str) -> str:
         return strip_niqqud(text)
 
-    def synthesize(self, text, voice, speed, language="he", steps=8, guidance=4.0, seed=None, **_):
+    def synthesize(self, text, voice, speed, language="he", steps=8, guidance=4.0, seed=None,
+                   phonemes=hebrew_phonemes.DEFAULT, **_):
         if language not in self.LANGUAGES:
             raise ValueError(f"BlueV3 doesn't read '{language}'")
+        phonemizer = hebrew_phonemes.load(phonemes)  # as the package loads it: typed niqqud is ignored
         with self.lock:
+            self.tts.g2p.renikud = phonemizer
             if seed is not None:
                 np.random.seed(seed)  # the flow starts from np.random noise
             audio, _ = self.tts(text, lang=language, style=self.voices[voice], total_step=int(steps),
@@ -951,22 +961,18 @@ class PiperNoaEngine:
     custom_voices = False
     uses_niqqud = True
     model_dir = ROOT / "models" / "piper-he-noa"
-    renikud_model = ROOT / "models" / "renikud-plus" / "model.onnx"
-    option_specs = [rng("variation", 0.667, 0.0, 1.0, 0.05)]  # Piper's noise_scale
+    option_specs = [PHONEMES, rng("variation", 0.667, 0.0, 1.0, 0.05)]  # Piper's noise_scale
 
     def __init__(self):
         from kokoro_onnx.tokenizer import Tokenizer
-        from renikud_onnx import G2P
 
         print("Loading Piper noa (CPU)...")
         ensure_model("piper-he-noa", "piper-he-noa/he_IL-noa-medium.onnx")
-        ensure_model("renikud-plus", "renikud-plus/model.onnx")
         config = json.loads((self.model_dir / "he_IL-noa-medium.onnx.json").read_text(encoding="utf-8"))
         self.id_map = config["phoneme_id_map"]
         self.sample_rate = config["audio"]["sample_rate"]
         self.noise_w = config["inference"]["noise_w"]
         self.session = ort.InferenceSession(str(self.model_dir / "he_IL-noa-medium.onnx"), providers=["CPUExecutionProvider"])
-        self.g2p = G2P(str(self.renikud_model), niqqud="use")  # typed niqqud decides a word's reading
         self.espeak = Tokenizer()  # English runs, as Kokoro does them
         self.lock = threading.Lock()
         self.voices = {"noa": config["speaker_id_map"]["noa"]}
@@ -979,19 +985,23 @@ class PiperNoaEngine:
     def remove_voice(self, name: str) -> None:
         pass
 
-    def diacritize(self, text: str) -> str:
-        return self.g2p.vocalize(text)
+    @staticmethod
+    def _phonemizer(phonemes=hebrew_phonemes.DEFAULT):
+        return hebrew_phonemes.load(phonemes, niqqud="use")  # typed niqqud decides a word's reading
 
-    def _phonemes(self, text: str) -> str:
+    def diacritize(self, text: str, phonemes=hebrew_phonemes.DEFAULT) -> str:
+        return self._phonemizer(phonemes).vocalize(text)
+
+    def _phonemes(self, text: str, g2p) -> str:
         """RenikudPlus passes Latin letters through as they are, so English runs go to espeak."""
         out, pos = [], 0
         for m in LATIN_RUN.finditer(text):
             if text[pos : m.start()].strip():
-                out.append(self.g2p.phonemize(text[pos : m.start()]))
+                out.append(g2p.phonemize(text[pos : m.start()]))
             out.append(self.espeak.phonemize(m.group(0), "en-us"))
             pos = m.end()
         if text[pos:].strip():
-            out.append(self.g2p.phonemize(text[pos:]))
+            out.append(g2p.phonemize(text[pos:]))
         return " ".join(out)
 
     def _ids(self, phonemes: str) -> list[int]:
@@ -1002,15 +1012,16 @@ class PiperNoaEngine:
                 ids += self.id_map[p] + self.id_map["_"]
         return ids + self.id_map["$"]
 
-    def synthesize(self, text, voice, speed, variation=0.667, **_):
+    def synthesize(self, text, voice, speed, variation=0.667, phonemes=hebrew_phonemes.DEFAULT, **_):
         # The model rounds each sound's length up to whole frames, so its length scale changes the
         # pace only about 0.7 as much as asked (speed 0.8 read 14% slower, not 20%). Raised to the
         # power 1.4 it lands within 2-3% (mean of 8 takes at 0.8, 0.9, 1.1 and 1.25).
         length_scale = (1.0 / speed) ** 1.4
+        g2p = self._phonemizer(phonemes)
         parts = []
         with self.lock:
             for chunk in split_sentences(text, max_chars=300):
-                ids = self._ids(self._phonemes(chunk))
+                ids = self._ids(self._phonemes(chunk, g2p))
                 audio = self.session.run(None, {
                     "input": np.array([ids], dtype=np.int64),
                     "input_lengths": np.array([len(ids)], dtype=np.int64),
@@ -1036,11 +1047,11 @@ WORKER_OPTIONS = {
               rng("top_k", 50, 0, 200, 5), SEED],
     # sampling off is the adapter card's greedy decoding (and the fast CUDA-graph path)
     # needs: only works with that toggle on (the UI greys it out otherwise)
-    "qwen": [toggle("sampling"), {**rng("temperature", 0.9, 0.1, 1.5, 0.05), "needs": "sampling"},
+    "qwen": [PHONEMES, toggle("sampling"), {**rng("temperature", 0.9, 0.1, 1.5, 0.05), "needs": "sampling"},
              {**rng("top_p", 1.0, 0.5, 1.0, 0.01), "needs": "sampling"},
              rng("repetition_penalty", 1.0, 1.0, 1.5, 0.05), {**SEED, "needs": "sampling"}],
     # temperature: the checkpoint's own 0.6
-    "magpie": [rng("temperature", 0.6, 0.1, 1.5, 0.05), rng("top_k", 80, 1, 200, 1),
+    "magpie": [PHONEMES, rng("temperature", 0.6, 0.1, 1.5, 0.05), rng("top_k", 80, 1, 200, 1),
                rng("guidance", 2.5, 1.0, 5.0, 0.1), SEED],
     "f5": [rng("steps", F5_STEPS, 16, 64, 4), rng("guidance", 2.0, 1.0, 3.0, 0.1), rng("sway", -1.0, -1.0, -0.5, 0.1), SEED],
     "vibevoice": [rng("guidance", 1.3, 1.0, 1.4, 0.05), rng("steps", 10, 5, 30, 1), SEED, toggle("retake", True)],

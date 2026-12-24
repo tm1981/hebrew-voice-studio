@@ -374,6 +374,7 @@ class DiacritizeRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=5000)
     engine: str = "chatterbox"
     normalize: bool = True
+    options: dict[str, dict[str, Any]] = {}  # as TTSRequest: the pronunciation model changes the niqqud
 
 
 class PrepareRequest(BaseModel):
@@ -705,8 +706,10 @@ def diacritize(req: DiacritizeRequest):
     if engine is None:
         raise HTTPException(400, f"Unknown engine '{req.engine}'")
     text = prepare(req.text, dictionary, req.normalize)
+    options = clean_options(getattr(engine, "option_specs", []), req.options.get(engine.name, {}))
+    chosen = {"phonemes": options["phonemes"]} if engine.uses_niqqud and "phonemes" in options else {}
     return {
-        "text": engine.diacritize(text),
+        "text": engine.diacritize(text, **chosen),
         "uses_niqqud": engine.uses_niqqud,
         "strips_niqqud": getattr(engine, "strips_niqqud", False),
     }

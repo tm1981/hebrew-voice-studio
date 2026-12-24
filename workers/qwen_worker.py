@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE, BASE_REVISION = "Qwen/Qwen3-TTS-12Hz-1.7B-Base", "fd4b254389122332181a7c3db7f27e918eec64e3"
 ADAPTER, ADAPTER_REVISION = "notmax123/QwenTTS-he-1.7B", "83edd2defecc351ab1c60f764c17c2d012d2d9ca"
 sys.path.insert(0, str(ROOT))
-from model_files import ensure as ensure_model  # noqa: E402
+import hebrew_phonemes  # noqa: E402
 import gpu  # noqa: E402
 
 DEVICE = gpu.device()  # "cuda:0", or "mps" on a Mac
@@ -32,7 +32,6 @@ DEVICE = gpu.device()  # "cuda:0", or "mps" on a Mac
 # heard 4 of 4 test sentences right in float32, 0 of 4 in either half precision), at the same speed.
 DTYPE = torch.bfloat16 if DEVICE.startswith("cuda") else torch.float32
 
-RENIKUD = "renikud-plus/model.onnx"  # in models/, downloaded on first use
 SAMPLE_VOICES = {"female": "samples/00_female1_hebrew.wav", "male": "samples/01_male1_hebrew.wav"}
 # The adapter card's settings: greedy decoding, no repetition penalty.
 GENERATE = dict(
@@ -53,10 +52,8 @@ class QwenBackend:
     def load(self):
         from peft import PeftModel
         from qwen_tts import Qwen3TTSModel
-        from renikud_onnx import G2P
 
         print("Loading QwenTTS-he...", flush=True)
-        self.g2p = G2P(str(ensure_model("renikud-plus", RENIKUD)), niqqud="use")
         # Local folders, not repo ids: given an id, transformers 4.57 asks the Hub about it even
         # when the files are cached, and fails offline.
         self.tts = Qwen3TTSModel.from_pretrained(
@@ -95,7 +92,7 @@ class QwenBackend:
         self.voices.pop(name, None)
 
     def synthesize(self, text: str, voice: str, speed: float, sampling=False, temperature=0.9, top_p=1.0,
-                   repetition_penalty=1.0, seed=None, **_):
+                   repetition_penalty=1.0, seed=None, phonemes=hebrew_phonemes.DEFAULT, **_):
         """sampling or a repetition penalty leaves the fast greedy path (qwen_fast) for the stock
         generate, which is several times slower."""
         settings = dict(GENERATE, repetition_penalty=repetition_penalty)
@@ -105,7 +102,7 @@ class QwenBackend:
         if seed is not None:
             torch.manual_seed(seed)
         wavs, self.sample_rate = self.tts.generate_voice_clone(
-            text=self.g2p.phonemize(text), voice_clone_prompt=self.voices[voice], **settings
+            text=hebrew_phonemes.load(phonemes, niqqud="use").phonemize(text), voice_clone_prompt=self.voices[voice], **settings
         )
         return wavs[0]
 

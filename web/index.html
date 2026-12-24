@@ -794,6 +794,8 @@ const STR = {
     seedRandom: "Random",
     "opt.steps": "Quality steps", "opt.steps.hint": "More steps take longer and can sound cleaner",
     "opt.guidance": "Text adherence", "opt.guidance.hint": "Higher follows the text more strictly; too high can sound harsh",
+    "opt.phonemes": "Hebrew pronunciation", "opt.phonemes.hint": "KolAI is better with names and stress, and reads more formally. The first time, it downloads 620 MB",
+    "optv.renikud": "RenikudPlus (everyday)", "optv.kolai": "KolAI (more formal)",
     "opt.blend": "Blend with Shaul", "opt.blend.hint": "Mixes in Shaul, the voice Kokoro's Hebrew was trained on: clearer Hebrew, less of the chosen voice",
     "opt.top_p": "Top-p", "opt.top_p.hint": "Lower keeps to the likeliest sounds: steadier, less varied",
     "opt.top_k": "Top-k", "opt.top_k.hint": "How many candidate sounds it picks from at each step; lower is steadier",
@@ -1006,6 +1008,8 @@ const STR = {
     seedRandom: "אקראי",
     "opt.steps": "צעדי איכות", "opt.steps.hint": "יותר צעדים לוקחים יותר זמן ויכולים להישמע נקיים יותר",
     "opt.guidance": "היצמדות לטקסט", "opt.guidance.hint": "גבוה נצמד לטקסט חזק יותר; גבוה מדי עלול להישמע צורם",
+    "opt.phonemes": "הגיית העברית", "opt.phonemes.hint": "KolAI מדויק יותר בשמות ובהטעמה, וקורא בשפה רשמית יותר. בפעם הראשונה יורדים 620 מ״ב",
+    "optv.renikud": "RenikudPlus (יומיומי)", "optv.kolai": "KolAI (רשמי יותר)",
     "opt.blend": "מיזוג עם שאול", "opt.blend.hint": "מערבב את שאול, הקול שעליו אומנה העברית של Kokoro: עברית ברורה יותר, פחות מהקול הנבחר",
     "opt.top_p": "Top-p", "opt.top_p.hint": "נמוך נצמד לצלילים הסבירים ביותר: יציב יותר, פחות מגוון",
     "opt.top_k": "Top-k", "opt.top_k.hint": "מבין כמה צלילים אפשריים הוא בוחר בכל צעד; נמוך יציב יותר",
@@ -1826,7 +1830,10 @@ function renderEngineOptions() {
       const sel = field.querySelector("select");
       for (const c of spec.choices) sel.append(new Option(optValueLabel(spec.key, c), c));
       sel.value = value;
-      sel.addEventListener("change", () => setEngineOpt(engine, spec, sel.value));
+      sel.addEventListener("change", () => {
+        setEngineOpt(engine, spec, sel.value);
+        if (spec.key === "phonemes" && !niqqudEl.hidden) showNiqqud(true);
+      });
     } else if (spec.type === "toggle") {
       field.className = "switch";
       field.innerHTML = `<span>${label}</span><input type="checkbox" id="${id}"${value ? " checked" : ""}>`;
@@ -2215,11 +2222,12 @@ async function showNiqqud(on) {
   const text = textEl.value.trim();
   if (!text) { niqqudEl.textContent = t("noText"); return; }
   const engine = selectedVoice().engine, normalize = $("normalize").checked;
-  const key = `${lang}:${engine}:${normalize}:${dictionaryVersion}:${text}`;
+  const phonemes = engineOpts[engine]?.phonemes || "";
+  const key = `${lang}:${engine}:${phonemes}:${normalize}:${dictionaryVersion}:${text}`;
   if (niqqudFor === key) return;
   niqqudEl.textContent = t("addingNiqqud");
   try {
-    const r = await postJSON("/diacritize", { text, engine, normalize });
+    const r = await postJSON("/diacritize", { text, engine, normalize, options: phonemes ? { [engine]: { phonemes } } : {} });
     if (!r.ok) throw new Error();
     const data = await r.json(), name = selectedVoice().engine_label || engine;
     niqqudEl.textContent = data.text;

@@ -491,6 +491,11 @@ folder; the server starts minimized when you sign in). `remove_autostart.bat` un
   (age, pitch, whisper, accent) and Zonos's emotion and pitch variation. Each engine keeps
   its own values; the defaults are how the engines read without them. Settings are saved
   with each reading, so re-reading a sentence uses the same ones.
+- **Hebrew pronunciation** (in Advanced, for LightBlue, Blue 2.5, BlueV3, Piper noa, QwenTTS-he and
+  Magpie) picks the model that decides how each word is said. **RenikudPlus** is the default.
+  **KolAI** is better with names, stress and gender, and reads more formally ("umachar" where people
+  say "vemachar"). It downloads 620 MB into `models\kolai-nikud` the first time it's chosen. In the
+  API: `"options": {"bluev3": {"phonemes": "kolai"}}`.
 - **Presets** keep a set of settings under a name; **Aa** changes the fonts and text size;
   **EN | עב** switches the interface language.
 
@@ -683,6 +688,7 @@ consent of the person whose voice it is.
 | BlueV3 | BlueV3 ONNX (`notmax123/BlueV3-onnx`, v3.0.1), same author, run with the `blue-onnx` package; English, German, Spanish, Italian and Russian phonemes by polyg2p (Apache-2.0) | MIT, except the audio decoder (OpenRAIL-M, use restrictions in its `LICENSE.OpenRAIL-M`) and the German and Italian pronunciation lexicons (CC BY-SA, from Wiktionary); see the bundle's `LICENSES.md` | [model](https://huggingface.co/notmax123/BlueV3-onnx) · [code](https://github.com/maxmelichov/BlueTTS) |
 | Turning a recording into a Blue 2.5 voice | BlueCodec (`notmax123/blue-codec`, `model.safetensors`), same author | MIT | [model](https://huggingface.co/notmax123/blue-codec) · [code](https://github.com/maxmelichov/blue-codec) |
 | Hebrew phonemes for LightBlue, Blue 2.5, BlueV3 and Piper noa | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
+| The same, when KolAI is chosen under Hebrew pronunciation | KolAI-Nikud (`kolai-he/KolAI-Nikud`), a fine-tune of RenikudPlus | Apache-2.0 | [model](https://huggingface.co/kolai-he/KolAI-Nikud) |
 | Transcribing cloned-voice recordings for OmniVoice | Whisper large-v3 turbo (`openai/whisper-large-v3-turbo`) | MIT | [model](https://huggingface.co/openai/whisper-large-v3-turbo) |
 | Chatterbox's sample voice (`female1.wav`) | phonikud-chatterbox | No license stated; see the project | [code](https://github.com/thewh1teagle/phonikud-chatterbox) |
 

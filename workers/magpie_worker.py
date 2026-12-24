@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MODEL, REVISION = "notmax123/magpie_tts_multilingual_357m-he", "d0c5e96fdc167e3f2286e9ce5813b3c795f0b53a"
 CODEC, CODEC_REVISION = "nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps", "fc00890b604aa2de298d2641ffc6c5f6caf8c4d7"
 sys.path.insert(0, str(ROOT))
-from model_files import ensure as ensure_model  # noqa: E402
+import hebrew_phonemes  # noqa: E402
 import gpu  # noqa: E402
 
 # On a Mac, the CPU: each step of 2 frames runs the small local transformer 16 times (8 codebooks
@@ -42,7 +42,6 @@ import gpu  # noqa: E402
 # turning the attention prior off gained 0.02x.
 DEVICE = "cpu" if gpu.device() == "mps" else gpu.device()
 
-RENIKUD = "renikud-plus/model.onnx"  # in models/, downloaded on first use
 LATIN_RUN = re.compile(r"[A-Za-z][\w'’\-]*(?:[ \t,:\-]+[A-Za-z][\w'’\-]*)*")  # as engines.py
 
 
@@ -58,11 +57,9 @@ class MagpieBackend:
     def load(self):
         from nemo.collections.tts.modules.magpietts_inference.utils import ModelLoadConfig, load_magpie_model
         from nemo.collections.tts.parts.utils.tts_dataset_utils import LANGUAGE_TOKENIZER_MAP
-        from renikud_onnx import G2P
 
         print("Loading Magpie-TTS Hebrew...", flush=True)
         LANGUAGE_TOKENIZER_MAP["he"] = ["hebrew_chartokenizer"]
-        self.g2p = G2P(str(ensure_model("renikud-plus", RENIKUD)), niqqud="use")
         model_dir = Path(snapshot_download(MODEL, revision=REVISION))
         codec = next(Path(snapshot_download(CODEC, revision=CODEC_REVISION)).glob("*.nemo"))
         # hparams.yaml names its tokenizer files as "assets/...", which NeMo would resolve
@@ -82,7 +79,9 @@ class MagpieBackend:
         self.builtin_voices = set(self.voices)
         self.synthesize("שלום, מה שלומך היום?", next(iter(self.voices)), 1.0)  # warm-up
 
-    def synthesize(self, text: str, voice: str, speed: float, temperature=0.6, top_k=80, guidance=2.5, seed=None, **_):
+    def synthesize(self, text: str, voice: str, speed: float, temperature=0.6, top_k=80, guidance=2.5, seed=None,
+                   phonemes=hebrew_phonemes.DEFAULT, **_):
+        g2p = hebrew_phonemes.load(phonemes, niqqud="use")
         params = self.model.inference_parameters
         params.temperature, params.topk, params.cfg_scale = temperature, top_k, guidance
         if seed is not None:
@@ -93,12 +92,12 @@ class MagpieBackend:
         if text and text[-1] not in ".?!…:;,":
             text += "."
         if LATIN_RUN.search(text):
-            return self._synthesize_mixed(text, self.voices[voice])
+            return self._synthesize_mixed(text, self.voices[voice], g2p)
         with torch.inference_mode():
-            audio, length = self.model.do_tts(self.g2p.phonemize(text), language="he", speaker_index=self.voices[voice])
+            audio, length = self.model.do_tts(g2p.phonemize(text), language="he", speaker_index=self.voices[voice])
         return audio[0, : length[0]].float().cpu().numpy()
 
-    def _synthesize_mixed(self, text: str, speaker: int):
+    def _synthesize_mixed(self, text: str, speaker: int, g2p):
         """English inside Hebrew. RenikudPlus leaves Latin letters as they are and the Hebrew
         tokenizer has no use for them (Whisper heard "ב-WhatsApp אתמול" as "בעצפתמול"), so
         English runs go through the base model's English phoneme tokenizer instead, in the same
@@ -109,7 +108,7 @@ class MagpieBackend:
         for run in [*LATIN_RUN.finditer(text), None]:
             hebrew = text[pos : run.start() if run else len(text)]
             if hebrew.strip():
-                ids += tok.encode(text=self.g2p.phonemize(hebrew), tokenizer_name="hebrew_chartokenizer")
+                ids += tok.encode(text=g2p.phonemize(hebrew), tokenizer_name="hebrew_chartokenizer")
             if run:
                 ids += tok.encode(text=f" {run.group(0)} ", tokenizer_name="english_phoneme")
                 pos = run.end()
