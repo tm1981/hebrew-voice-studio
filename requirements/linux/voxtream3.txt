@@ -92,7 +92,8 @@ pyloudnorm==0.2.0
 python-dateutil==4.0.0
 pyyaml==6.0.5
 regex==2026.12.10
-renikud-onnx==0.1.1
+hebrew-num2words==0.1.0
+renikud-plus==0.5.0
 requests==2.34.2
 safetensors==0.7.0
 scikit-learn==1.10.0

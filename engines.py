@@ -1067,7 +1067,7 @@ WORKER_OPTIONS = {
 }
 WORKER_OPTIONS["zonos3"] = [SEED]
 WORKER_OPTIONS["voxtream"] = [toggle("clean", True), SEED]  # clean: Sidon on the voice's recording
-WORKER_OPTIONS["voxtream3"] = [SEED]
+WORKER_OPTIONS["voxtream3"] = [PHONEMES, toggle("clean", True), SEED]
 WORKER_OPTIONS["vibevoice7b"] = WORKER_OPTIONS["vibevoice"]
 WORKER_OPTIONS["breezefast"] = WORKER_OPTIONS["breeze"]
 
