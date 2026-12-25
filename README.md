@@ -496,6 +496,15 @@ folder; the server starts minimized when you sign in). `remove_autostart.bat` un
   **KolAI** is better with names, stress and gender, and reads more formally ("umachar" where people
   say "vemachar"). It downloads 620 MB into `models\kolai-nikud` the first time it's chosen. In the
   API: `"options": {"bluev3": {"phonemes": "kolai"}}`.
+- **Closer match** (in Advanced, for BlueV3 with your own voices; needs an NVIDIA GPU) tunes the voice
+  to its recording. It is off by default, and turning it off brings back the usual clone. It works from
+  up to a minute of the recording, in Hebrew. The first reading of each voice waits about 15 seconds on
+  an RTX 5090 while the match is made, using up to 4.3 GB of GPU memory; after that BlueV3 reads on the
+  CPU as fast as before. The very first time it also downloads 288 MB into `models\bluev3-torch`, and
+  the recording cleaner (1 GB) and Whisper (1.6 GB) if they aren't there yet. In a blind test one voice
+  of three came out closer every time and the other two showed no clear difference. With it on, Text
+  adherence works at three quarters of its setting (4 acts as 3), which suits these voices. In the API:
+  `"options": {"bluev3": {"match": true}}`.
 - **Presets** keep a set of settings under a name; **Aa** changes the fonts and text size;
   **EN | עב** switches the interface language.
 
@@ -626,6 +635,7 @@ sits inside a volume. The backup holds the API key, so keep it private. From scr
 | `voices/` | Your cloned voices (one file or folder per voice); `voices/.cache` is rebuilt as needed. These and the next two rows are in `DATA_DIR` (this folder unless set; `/data` in Docker). |
 | `outputs/library/` | Saved readings. |
 | `pronunciations.json`, `presets.json`, `settings.json` | Your dictionary, presets and web UI settings. |
+| `bluev3_match.py`, `bluev3_net.py` | BlueV3's Closer match: tuning a cloned voice to its recording, and the PyTorch model it is tuned with. |
 | `paths.py`, `model_files.py` | Where data and models live; models downloaded on first use. |
 | `models/`, `vendor/` | Downloaded models and third-party code; `models/hf` is the Hugging Face cache. |
 | `requirements/` | Exact package versions for each env (`*.lock.txt` for Windows, `linux/` for Docker). |
@@ -686,6 +696,7 @@ consent of the person whose voice it is.
 | Niqqud for Chatterbox | DictaBERT char menaked, ONNX export (`dicta-1.0.int8.onnx`) | CC BY 4.0 (Dicta's model) | [ONNX](https://github.com/thewh1teagle/dicta-onnx) · [original](https://huggingface.co/dicta-il/dictabert-large-char-menaked) |
 | Niqqud and phonemes for Kokoro | Phonikud (`phonikud-1.0.int8.onnx`) | No license stated; see the project | [model](https://huggingface.co/thewh1teagle/phonikud-onnx) · [code](https://github.com/thewh1teagle/phonikud) |
 | BlueV3 | BlueV3 ONNX (`notmax123/BlueV3-onnx`, v3.0.1), same author, run with the `blue-onnx` package; English, German, Spanish, Italian and Russian phonemes by polyg2p (Apache-2.0) | MIT, except the audio decoder (OpenRAIL-M, use restrictions in its `LICENSE.OpenRAIL-M`) and the German and Italian pronunciation lexicons (CC BY-SA, from Wiktionary); see the bundle's `LICENSES.md` | [model](https://huggingface.co/notmax123/BlueV3-onnx) · [code](https://github.com/maxmelichov/BlueTTS) |
+| BlueV3's Closer match | BlueV3 in PyTorch (`notmax123/BlueV3`), same author; `bluev3_net.py` is written after its training code | MIT | [model](https://huggingface.co/notmax123/BlueV3) · [code](https://github.com/maxmelichov/BlueTTS) |
 | Turning a recording into a Blue 2.5 voice | BlueCodec (`notmax123/blue-codec`, `model.safetensors`), same author | MIT | [model](https://huggingface.co/notmax123/blue-codec) · [code](https://github.com/maxmelichov/blue-codec) |
 | Hebrew phonemes for LightBlue, Blue 2.5, BlueV3 and Piper noa | RenikudPlus (`notmax123/RenikudPlus`) | Apache-2.0 | [model](https://huggingface.co/notmax123/RenikudPlus) |
 | The same, when KolAI is chosen under Hebrew pronunciation | KolAI-Nikud (`kolai-he/KolAI-Nikud`), a fine-tune of RenikudPlus | Apache-2.0 | [model](https://huggingface.co/kolai-he/KolAI-Nikud) |

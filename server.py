@@ -1216,6 +1216,7 @@ threading.Thread(target=library_prune_loop, daemon=True, name="library-prune").s
 GPU_GB = {name: info["gpu_gb"] for name, info in json.loads((ROOT / "engine_info.json").read_text(encoding="utf-8")).items()
           if info.get("gpu_gb")}
 GPU_GB["stt"] = 1.7  # Whisper large-v3-turbo
+GPU_GB["bluev3"] = 4.3  # only while "Closer match" is made for a voice, about 15 s
 
 
 def make_room_for(engine) -> str | None:

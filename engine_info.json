@@ -18,10 +18,11 @@
   "bluev3": {
     "hebrew": {"en": "Good", "he": "טובה"},
     "english": {"en": "Reads it; also German, Spanish, Italian and Russian", "he": "קורא; גם גרמנית, ספרדית, איטלקית ורוסית"},
-    "clone": {"en": "Yes; long sentences stumble more with a recorded voice", "he": "כן; במשפטים ארוכים קול מוקלט נתקע יותר"},
+    "clone": {"en": "Yes; long sentences stumble more with a recorded voice. Closer match (in Advanced) can bring it nearer to the speaker", "he": "כן; במשפטים ארוכים קול מוקלט נתקע יותר. דמיון מדויק יותר (בהגדרות המתקדמות) יכול לקרב אותו לדובר"},
     "speed": {"en": "Very fast: about 20× real time, on the CPU", "he": "מהיר מאוד: בערך פי 20 מזמן אמת, על המעבד"},
-    "memory": {"en": "None, runs on the CPU", "he": "ללא, רץ על המעבד"},
-    "tested": {"en": "With its own voices (noa, adam), words added or dropped in 0 of 90 short sentences and 3 of 84 long ones. With recorded voices: 1 of 90 short, 5 of 42 long, usually a doubled word.", "he": "עם הקולות שלו (נועה, אדם), מילים נוספו או נשמטו ב־0 מתוך 90 משפטים קצרים וב־3 מתוך 84 ארוכים. עם קולות מוקלטים: 1 מתוך 90 קצרים, 5 מתוך 42 ארוכים, בדרך כלל מילה כפולה."}
+    "memory": {"en": "None, runs on the CPU. Closer match uses up to 4.3 GB for about 15 seconds, once per voice", "he": "ללא, רץ על המעבד. דמיון מדויק יותר משתמש בעד 4.3 GB למשך כ־15 שניות, פעם אחת לכל קול"},
+    "tested": {"en": "With its own voices (noa, adam), words added or dropped in 0 of 90 short sentences and 3 of 84 long ones. With recorded voices: 1 of 90 short, 5 of 42 long, usually a doubled word.", "he": "עם הקולות שלו (נועה, אדם), מילים נוספו או נשמטו ב־0 מתוך 90 משפטים קצרים וב־3 מתוך 84 ארוכים. עם קולות מוקלטים: 1 מתוך 90 קצרים, 5 מתוך 42 ארוכים, בדרך כלל מילה כפולה."},
+    "yours": {"en": "Very good; its cloning is middling. Closer match, blind: closer to the speaker in 4 of 9 sentences and further in 2, and closer every time for one voice of three.", "he": "טוב מאוד; השיבוט שלו בינוני. דמיון מדויק יותר, בהאזנה עיוורת: דומה יותר לדובר ב־4 מתוך 9 משפטים ופחות ב־2, ובקול אחד מתוך שלושה דומה יותר בכל פעם."}
   },
   "kokoro": {
     "hebrew": {"en": "Good", "he": "טובה"},

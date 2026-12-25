@@ -265,6 +265,13 @@ SEED = {"key": "seed", "type": "seed", "default": None}  # None: random (or the 
 PHONEMES = choice("phonemes", list(hebrew_phonemes.FILES), hebrew_phonemes.DEFAULT)
 
 
+def bluev3_options() -> list[dict]:
+    """The bundle's 8 steps and guidance 4.0. "match" (bluev3_match.py) tunes a voice on an NVIDIA GPU;
+    without one it would take minutes, so it isn't offered."""
+    match = [toggle("match")] if torch.cuda.is_available() else []
+    return [PHONEMES, *match, rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]
+
+
 # F5 on a Mac: almost all its time is the flow model's steps, and 16 read like 32 at twice the speed
 # (M5 Pro, 12 sentences x 2 seeds, Whisper: 17 of 24 word for word with either, 10 word errors vs 8;
 # 0.85x vs 0.42x real time). NVIDIA keeps the 32 it was tested with.
@@ -780,7 +787,7 @@ class BlueV3Engine:
     onnx_dir = ROOT / "models" / "bluev3" / "onnx"
     voices_dir = ROOT / "models" / "bluev3" / "voices"
     LANGUAGES = {"he", "en", "de", "es", "it", "ru"}  # Yiddish needs the bundle's frontend/yi, not fetched
-    option_specs = [PHONEMES, rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]  # the bundle's 8 and 4.0
+    option_specs = bluev3_options()
 
     def __init__(self):
         ensure_model("bluev3", "bluev3/onnx/tts.json")
@@ -793,6 +800,9 @@ class BlueV3Engine:
         self.tts = load_text_to_speech(str(self.onnx_dir), renikud_path=str(renikud))
         self.sample_rate = self.tts.sample_rate
         self.lock = threading.Lock()
+        self.match_lock = threading.Lock()  # one voice is tuned at a time, while others are read
+        self.recordings: dict[str, Path] = {}  # custom voice -> its prepared recording
+        self.closer: dict = {}  # custom voice -> (its recording's time stamp, the style tuned to it)
         self.voices = {p.stem: load_voice_style([str(p)]) for p in sorted(self.voices_dir.glob("*.json"))}
         self.builtin_voices = set(self.voices)
         load_custom_voices(self)
@@ -818,25 +828,60 @@ class BlueV3Engine:
             cache.write_text(json.dumps(payload), encoding="utf-8")
         with self.lock:
             self.voices[name] = self._style_from_payload(payload)
+            self.recordings[name] = audio_path
 
     def remove_voice(self, name: str) -> None:
         with self.lock:
-            self.voices.pop(name, None)
+            for kept in (self.voices, self.recordings, self.closer):
+                kept.pop(name, None)
+
+    def _text_ids(self, text: str) -> np.ndarray:
+        """Hebrew text as the numbers the model reads, by the same steps as a reading."""
+        from blue_onnx import prepare_text_for_synthesis, strip_lang_tags_from_phoneme_string, tag_latin_runs
+
+        phonemizer = hebrew_phonemes.load(hebrew_phonemes.DEFAULT)
+        with self.lock:
+            self.tts.g2p.renikud = phonemizer
+            tagged = tag_latin_runs(prepare_text_for_synthesis(text, lang="he", mark_slow=False), "he")
+            phonemes = strip_lang_tags_from_phoneme_string(self.tts.g2p.phonemize(tagged, lang="he"))
+            return self.tts.text_processor([phonemes], ["he"], self.tts.affricate_ligatures, self.tts.lang_tags)[0][0]
+
+    def _closer(self, name: str):
+        """The voice tuned to its recording (bluev3_match.py): made on first use, then kept on disk."""
+        import bluev3_match
+
+        with self.match_lock:
+            recording = self.recordings[name]
+            stamp = recording.stat().st_mtime_ns  # as it was when the tuning began: it may be replaced meanwhile
+            if self.closer.get(name, (None,))[0] != stamp:
+                cache = recording.with_suffix(".bluev3-match.json")
+                payload = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+                made_by = {"match": bluev3_match.VERSION, "recording": stamp}
+                if any(payload.get(key) != value for key, value in made_by.items()):
+                    if OnDemand.before_load:
+                        OnDemand.before_load(self)
+                    payload = {**bluev3_match.closer_style(recording, self._text_ids, self.onnx_dir),
+                               "model": self.tts.release["model"], **made_by}
+                    cache.write_text(json.dumps(payload), encoding="utf-8")
+                self.closer[name] = stamp, self._style_from_payload(payload)
+            return self.closer[name][1], bluev3_match.GUIDANCE
 
     def diacritize(self, text: str) -> str:
         return strip_niqqud(text)
 
     def synthesize(self, text, voice, speed, language="he", steps=8, guidance=4.0, seed=None,
-                   phonemes=hebrew_phonemes.DEFAULT, **_):
+                   phonemes=hebrew_phonemes.DEFAULT, match=False, **_):
         if language not in self.LANGUAGES:
             raise ValueError(f"BlueV3 doesn't read '{language}'")
         phonemizer = hebrew_phonemes.load(phonemes)  # as the package loads it: typed niqqud is ignored
+        closer = match and voice in self.recordings  # the built-in voices have no recording to tune to
+        style, share = self._closer(voice) if closer else (self.voices[voice], 1.0)
         with self.lock:
             self.tts.g2p.renikud = phonemizer
             if seed is not None:
                 np.random.seed(seed)  # the flow starts from np.random noise
-            audio, _ = self.tts(text, lang=language, style=self.voices[voice], total_step=int(steps),
-                                cfg_scale=float(guidance), speed=speed, normalize_text=True,
+            audio, _ = self.tts(text, lang=language, style=style, total_step=int(steps),
+                                cfg_scale=float(guidance) * share, speed=speed, normalize_text=True,
                                 silence_duration=PAUSE_SECONDS)
         audio = audio[0] if audio.ndim == 2 else audio
         return self._limit_peak(audio).astype(np.float32)

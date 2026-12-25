@@ -28,6 +28,9 @@ SOURCES = {
                ["onnx/*.json", "onnx/*.npz", "onnx/duration_predictor_style.onnx", "onnx/reference_encoder.onnx",
                 "onnx/text_encoder.onnx", "onnx/vector_estimator.onnx", "onnx/vocoder.onnx", "voices/*.json",
                 "frontend/polyg2p_data/*", "LICENSE*", "LICENSES.md", "README.md"], "bluev3"),
+    # The same version of BlueV3 in PyTorch, for "Closer match" only (bluev3_match.py).
+    "bluev3-torch": ("hf", "notmax123/BlueV3@0320f8ced50658ee7ce703822c704852be845f69",
+                     ["checkpoints/text2latent/ckpt_step_702000.pt", "README.md"], "bluev3-torch"),
     "renikud-plus": ("hf", "notmax123/RenikudPlus@679c56ca449d41873fb8ff7711ddf7563d28198f", ["model.onnx"], "renikud-plus"),
     # The other choice of the "phonemes" setting (hebrew_phonemes.py). fp16: the int8 file is as accurate on
     # paper, but Piper noa read worse with it.
