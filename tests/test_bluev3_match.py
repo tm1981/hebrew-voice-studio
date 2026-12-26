@@ -1,4 +1,5 @@
-"""BlueV3's "Closer match": off by default, tuned once per voice, and the plain clone stays as it was.
+"""BlueV3's "Closer match": tuned once per voice, and the plain clone stays as it was and is there to
+read with whenever a match can't be made.
 
 Run from the project folder: python -m unittest discover tests
 """
@@ -25,6 +26,7 @@ except ImportError:  # an env without the app's packages
 else:
     import bluev3_match as match
     import engines
+    import stt
 
 RATE = 48000
 
@@ -70,6 +72,28 @@ class TuneTest(unittest.TestCase):
         self.assertTrue(torch.equal(first, second))
 
 
+@unittest.skipIf(match is None, "needs the voice env")
+class TranscribeTest(unittest.TestCase):
+    """The Hebrew Whisper, told to write Hebrew, translates English speech; told to write English, it
+    writes down what it hears, whichever language that is."""
+    HEARD = {"he": {"he": "שלום לכם", "en": "שלום לכם."}, "en": {"he": "ערב טוב", "en": "Good evening"},
+             "ar": {"he": "ערב", "en": "مساء الخير"}, "none": {"he": "", "en": ""}}
+
+    def words(self, *spoken):
+        whisper = mock.Mock(transcribe=lambda audio, language: self.HEARD[audio][language])
+        with mock.patch.dict(sys.modules, stt=mock.Mock(SpeechToText=lambda device: whisper, resample_16k=lambda part, rate: part,
+                                                        script_language=stt.script_language)):
+            found = match.transcribe(list(spoken))
+        whisper.unload.assert_called_once()
+        return found
+
+    def test_each_piece_in_the_language_it_is_spoken_in(self):
+        self.assertEqual(self.words("he", "en"), [("שלום לכם", "he"), ("Good evening", "en")])
+
+    def test_nothing_from_silence_or_a_language_bluev3_does_not_read(self):
+        self.assertEqual(self.words("none", "ar"), [None, None])
+
+
 @unittest.skipIf(engines is None, "needs the voice env")
 class EngineTest(unittest.TestCase):
     def setUp(self):
@@ -80,8 +104,15 @@ class EngineTest(unittest.TestCase):
         self.engine = e = engines.BlueV3Engine.__new__(engines.BlueV3Engine)  # without loading the model
         e.lock, e.match_lock = threading.Lock(), threading.Lock()
         e.voices, e.closer, e.recordings = {"noa": "noa", "Dana": "plain"}, {}, {"Dana": self.recording}
-        e._style_from_payload = lambda payload: payload["style"]
-        e._limit_peak = lambda audio: audio
+        e.match_again = {}
+        e.clone_pace, self.paces = {"he": 1.08, "en": 1.03}, []
+
+        def style_from_payload(payload):
+            self.paces.append(payload["speed_scale"])
+            return payload["style_ttl"]
+
+        e._style_from_payload = style_from_payload
+        e._limit_peak, e.sample_rate = lambda audio: audio, 44100
         self.read = []
 
         def tts(text, style, cfg_scale, **_):
@@ -93,7 +124,7 @@ class EngineTest(unittest.TestCase):
 
         def closer_style(path, text_ids, onnx_dir):
             self.made.append(path)
-            return {"style": f"closer {len(self.made)}"}
+            return {"style_ttl": f"closer {len(self.made)}"}
 
         for patch in (mock.patch.object(engines.hebrew_phonemes, "load", lambda name: name),
                       mock.patch.object(match, "closer_style", closer_style),
@@ -101,7 +132,58 @@ class EngineTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_off_by_default_and_reads_as_before(self):
+    def fail_with(self, error):
+        return mock.patch.object(match, "closer_style", mock.Mock(side_effect=error))
+
+    def test_plain_voice_when_the_recording_cannot_be_matched(self):
+        """No speech in it, or a language BlueV3 doesn't read: found out once, then remembered."""
+        with self.fail_with(match.NothingToMatch("no speech")) as tried:
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+            self.engine.closer.clear()  # a restart
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual((self.read, tried.call_count), ([("plain", 4.0)] * 2, 1))
+
+    def test_plain_voice_when_making_the_match_fails(self):
+        """A full GPU or no internet: the reading goes on, and the match is tried again later."""
+        with self.fail_with(RuntimeError("CUDA out of memory")) as tried:
+            for _ in range(3):  # the sentences of one text
+                self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual((self.read, tried.call_count), ([("plain", 4.0)] * 3, 1))
+        self.assertFalse(self.recording.with_suffix(".bluev3-match.json").exists())
+        later = self.engine.match_again["Dana"] + 1
+        with mock.patch.object(engines.time, "monotonic", lambda: later):
+            with self.fail_with(RuntimeError("still full")) as tried:
+                for _ in range(3):
+                    self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+            self.assertEqual(tried.call_count, 1)
+        with mock.patch.object(engines.time, "monotonic", lambda: later + engines.BlueV3Engine.MATCH_RETRY_SECONDS + 1):
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual(self.read[-1], ("closer 1", 3.0))
+
+    def test_voice_deleted_while_its_match_fails(self):
+        def delete_and_fail(*_):
+            self.engine.remove_voice("Dana")
+            self.recording.unlink()
+            raise RuntimeError("CUDA out of memory")
+
+        with self.fail_with(delete_and_fail), self.assertRaisesRegex(ValueError, "deleted or re-recorded"):
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+
+    def test_a_new_recording_is_tried_at_once(self):
+        with self.fail_with(RuntimeError("CUDA out of memory")):
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.engine.remove_voice("Dana")
+        self.engine.voices["Dana"], self.engine.recordings["Dana"] = "plain", self.recording
+        self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual(self.read[-1][0], "closer 1")
+
+    def test_a_closer_voice_has_the_pace_of_the_plain_one(self):
+        self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.engine.closer.clear()  # a restart: from the file, which may be older than the pace
+        self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual(self.paces, [self.engine.clone_pace] * 2)
+
+    def test_only_when_asked_for(self):
         self.engine.synthesize("שלום", "Dana", 1.0)
         self.assertEqual((self.read, self.made), ([("plain", 4.0)], []))
 
@@ -156,7 +238,7 @@ class EngineTest(unittest.TestCase):
         """Nothing of a voice may be kept, on disk or in memory, once its recording is gone."""
         def changed_meanwhile(path, text_ids, onnx_dir):
             change()
-            return {"style": "of the old recording"}
+            return {"style_ttl": "of the old recording"}
 
         with mock.patch.object(match, "closer_style", changed_meanwhile), \
                 self.assertRaisesRegex(ValueError, "deleted or re-recorded"):
@@ -189,7 +271,7 @@ class EngineTest(unittest.TestCase):
 class SettingTest(unittest.TestCase):
     def test_switch_needs_an_nvidia_gpu(self):
         with mock.patch.object(torch.cuda, "is_available", lambda: True):
-            self.assertIs(engines.clean_options(engines.bluev3_options(), {})["match"], False)
+            self.assertIs(engines.clean_options(engines.bluev3_options(), {})["match"], True)
         with mock.patch.object(torch.cuda, "is_available", lambda: False):
             self.assertNotIn("match", engines.clean_options(engines.bluev3_options(), {"match": True}))
 

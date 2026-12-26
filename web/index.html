@@ -795,7 +795,7 @@ const STR = {
     "opt.steps": "Quality steps", "opt.steps.hint": "More steps take longer and can sound cleaner",
     "opt.guidance": "Text adherence", "opt.guidance.hint": "Higher follows the text more strictly; too high can sound harsh",
     "opt.phonemes": "Hebrew pronunciation", "opt.phonemes.hint": "KolAI is better with names and stress, and reads more formally. The first time, it downloads 620 MB",
-    "opt.match": "Closer match", "opt.match.hint": "Tunes BlueV3 to your own voice's Hebrew recording, so it can sound more like the speaker. Some voices gain more than others. The first reading of a voice waits about 15 seconds; the first ever also downloads 290 MB",
+    "opt.match": "Closer match", "opt.match.hint": "Tunes BlueV3 to your own voice's recording, in Hebrew or English, so it can sound more like the speaker. Some voices gain more than others. The first reading of a voice waits 15 to 30 seconds; the first ever also downloads 290 MB",
     "optv.renikud": "RenikudPlus (everyday)", "optv.kolai": "KolAI (more formal)",
     "opt.blend": "Blend with Shaul", "opt.blend.hint": "Mixes in Shaul, the voice Kokoro's Hebrew was trained on: clearer Hebrew, less of the chosen voice",
     "opt.top_p": "Top-p", "opt.top_p.hint": "Lower keeps to the likeliest sounds: steadier, less varied",
@@ -1010,7 +1010,7 @@ const STR = {
     "opt.steps": "צעדי איכות", "opt.steps.hint": "יותר צעדים לוקחים יותר זמן ויכולים להישמע נקיים יותר",
     "opt.guidance": "היצמדות לטקסט", "opt.guidance.hint": "גבוה נצמד לטקסט חזק יותר; גבוה מדי עלול להישמע צורם",
     "opt.phonemes": "הגיית העברית", "opt.phonemes.hint": "KolAI מדויק יותר בשמות ובהטעמה, וקורא בשפה רשמית יותר. בפעם הראשונה יורדים 620 מ״ב",
-    "opt.match": "דמיון מדויק יותר", "opt.match.hint": "מכוון את BlueV3 להקלטה בעברית של הקול שלכם, כדי שיישמע דומה יותר לדובר. יש קולות שמרוויחים מזה יותר. הקריאה הראשונה בכל קול ממתינה כ־15 שניות; בפעם הראשונה בכלל יורדים גם 290 מ״ב",
+    "opt.match": "דמיון מדויק יותר", "opt.match.hint": "מכוון את BlueV3 להקלטה של הקול שלכם, בעברית או באנגלית, כדי שיישמע דומה יותר לדובר. יש קולות שמרוויחים מזה יותר. הקריאה הראשונה בכל קול ממתינה 15 עד 30 שניות; בפעם הראשונה בכלל יורדים גם 290 מ״ב",
     "optv.renikud": "RenikudPlus (יומיומי)", "optv.kolai": "KolAI (רשמי יותר)",
     "opt.blend": "מיזוג עם שאול", "opt.blend.hint": "מערבב את שאול, הקול שעליו אומנה העברית של Kokoro: עברית ברורה יותר, פחות מהקול הנבחר",
     "opt.top_p": "Top-p", "opt.top_p.hint": "נמוך נצמד לצלילים הסבירים ביותר: יציב יותר, פחות מגוון",
@@ -1795,6 +1795,16 @@ $("reset").addEventListener("click", () => {
 let optionSpecs = {};
 let engineOpts = (() => { try { return JSON.parse(storage.get("kol-engine-opts") || "{}"); } catch { return {}; } })();
 const saveEngineOpts = () => storage.set("kol-engine-opts", JSON.stringify(engineOpts));
+// The settings to send with a request. Where the API's own default isn't the one shown here
+// ("api_default"), the value shown is written out.
+function requestOptions() {
+  const out = JSON.parse(JSON.stringify(engineOpts));
+  for (const [engine, specs] of Object.entries(optionSpecs)) for (const spec of specs) {
+    if (spec.api_default == null || spec.api_default === spec.default) continue;
+    out[engine] = { [spec.key]: spec.default, ...out[engine] };
+  }
+  return out;
+}
 const optText = (engine, key, suffix = "") => {
   const specific = `opt.${engine}.${key}${suffix}`;
   return STR[lang][specific] ?? STR.en[specific] ?? t(`opt.${key}${suffix}`);
@@ -2224,7 +2234,7 @@ async function showNiqqud(on) {
   const text = textEl.value.trim();
   if (!text) { niqqudEl.textContent = t("noText"); return; }
   const engine = selectedVoice().engine, normalize = $("normalize").checked;
-  const phonemes = engineOpts[engine]?.phonemes || "";
+  const phonemes = requestOptions()[engine]?.phonemes || "";
   const key = `${lang}:${engine}:${phonemes}:${normalize}:${dictionaryVersion}:${text}`;
   if (niqqudFor === key) return;
   niqqudEl.textContent = t("addingNiqqud");
@@ -2401,7 +2411,7 @@ async function generate(text, voice, { live, onProgress, dialogue = false, signa
   const fmtNow = format();
   const r = await postJSON("/tts/stream", {
     text, format: fmtNow, voice: voice.id, speed: +$("speed").value, normalize: $("normalize").checked,
-    options: engineOpts, sentence_pause: +$("sentencePause").value, use_cache: $("useCache").checked,
+    options: requestOptions(), sentence_pause: +$("sentencePause").value, use_cache: $("useCache").checked,
     dialogue, speakers: dialogue ? { ...speakerVoices } : {}, word_timing: $("markWords").checked,
   }, "POST", signal);
   if (!r.ok) {
@@ -3004,7 +3014,7 @@ async function startDocument(file, name) {
   body.append("file", file, name || file.name);
   const s = currentSettings();
   body.append("settings", JSON.stringify({
-    voice: s.voice, speed: s.speed, normalize: s.normalize, options: s.options, sentence_pause: s.sentencePause,
+    voice: s.voice, speed: s.speed, normalize: s.normalize, options: requestOptions(), sentence_pause: s.sentencePause,
   }));
   const r = await api("/documents", { method: "POST", body });
   const data = await r.json();

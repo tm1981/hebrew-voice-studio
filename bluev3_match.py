@@ -7,10 +7,10 @@ changed. The part of the voice that sets its pace stays the encoder's.
 
 Measured on 5 recordings, 345 readings each (2026-12-25): speaker likeness (ReDimNet2) 0.64 -> 0.70,
 naturalness (UTMOS) 3.16 -> 3.35, wrong readings 26 -> 25. By ear, on 9 sentences in 3 voices: closer for
-one of them every time, no clear difference for the other two. So it is a choice, off by default.
+one of them every time, no clear difference for the other two. On by default, as the owner chose.
 
 It takes the original PyTorch weights (288 MB; the app reads with the ONNX files) and an NVIDIA GPU:
-on a CPU the tuning would take about 5 minutes. Hebrew recordings only.
+on a CPU the tuning would take about 5 minutes. Recordings in Hebrew or English.
 """
 import gc
 import time
@@ -24,7 +24,7 @@ import gpu
 from bluev3_net import BlueV3Net
 from model_files import MODELS_DIR, ensure
 
-VERSION = 1       # of the method: voices made by another one are made again
+VERSION = 2       # of the method: voices made by another one are made again
 GUIDANCE = 0.75   # of the "guidance" setting: a tuned voice sounds best at 3.0 where the plain one does at 4.0
 CHECKPOINT = "bluev3-torch/checkpoints/text2latent/ckpt_step_702000.pt"
 SAMPLE_RATE, FRAME = 44100, 3072  # BlueV3's; one step of its latents is FRAME samples
@@ -35,6 +35,10 @@ PULL = 1.0        # back to where it started: without it the voice drifts to the
 PIECES_PER_STEP, NOISES_PER_STEP = 8, 24
 
 CLEANER, CLEANER_REVISION = "sarulab-speech/sidon-v0.1", "b3b02d8bbd55fdbc410e6e46e76ef95ace4fbf52"
+
+
+class NothingToMatch(ValueError):
+    """The recording has no speech in a language BlueV3 is tuned in here."""
 
 
 def clean(audio: np.ndarray, rate: int) -> tuple[np.ndarray, int]:
@@ -94,12 +98,21 @@ class Encoder:
         return self._run([self.LATENTS], audio)[0][0]
 
 
-def transcribe(parts: list[np.ndarray]) -> list[str]:
-    from stt import SpeechToText, resample_16k
+def transcribe(parts: list[np.ndarray]) -> list[tuple[str, str] | None]:
+    """(words, "he" or "en") of each part, None where neither is spoken. The Hebrew Whisper takes any
+    speech for Hebrew and translates it; told that it is English, it writes what is said, Hebrew too."""
+    from stt import SpeechToText, resample_16k, script_language
 
-    whisper = SpeechToText(gpu.device())
+    whisper, found = SpeechToText(gpu.device()), []
     try:
-        return [whisper.transcribe(resample_16k(part, SAMPLE_RATE)) for part in parts]
+        for part in parts:
+            sound = resample_16k(part, SAMPLE_RATE)
+            words = whisper.transcribe(sound, "en")
+            language = script_language(words)
+            if language == "he":
+                words = whisper.transcribe(sound, "he")
+            found.append((words, language) if words and language in ("he", "en") else None)
+        return found
     finally:
         whisper.unload()
 
@@ -152,7 +165,8 @@ def tune(loss, start: torch.Tensor) -> torch.Tensor:
 
 
 def closer_style(recording: Path, text_ids, onnx_dir: Path) -> dict:
-    """The recording's voice as a BlueV3 voice file. text_ids(words) -> the ids BlueV3 reads them as."""
+    """The recording's voice as a BlueV3 voice file. text_ids(words, language) -> the ids BlueV3 reads
+    them as. NothingToMatch if it has no speech to go by."""
     import librosa
     from blue_onnx.style import _resample_training
 
@@ -169,10 +183,9 @@ def closer_style(recording: Path, text_ids, onnx_dir: Path) -> dict:
         gpu.empty_cache()
         parts = [audio[int(start * SAMPLE_RATE): int(end * SAMPLE_RATE)] for start, end in pieces(audio, SAMPLE_RATE)]
         encoder = Encoder(onnx_dir)
-        examples = [(text_ids(words), encoder.latents(part)) for part, words in zip(parts, transcribe(parts)) if words]
+        examples = [(text_ids(*said), encoder.latents(part)) for part, said in zip(parts, transcribe(parts)) if said]
         if not examples:
-            raise ValueError("No speech was heard in this voice's recording, so it can't be matched more closely. "
-                             "Turn off Closer match.")
+            raise NothingToMatch("no Hebrew or English speech was heard in the recording")
         style, pace = encoder.style(audio)
         net = load_net(gpu.device())
         style = tune(prediction_loss(net, examples), torch.from_numpy(style).to(gpu.device())).cpu().numpy()

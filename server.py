@@ -32,6 +32,7 @@ Endpoints:
     GET    /health
     GET    /voices                                       -> [{"id", "engine", "name", "builtin", "options"}]
     GET    /options                                      -> {engine: [setting specs]}; a request's "options"
+                                                            can leave any out (see "api_default" there)
     POST   /voices  (multipart: name, files)             -> add a custom voice (1-5 clips) to every cloning engine
     DELETE /voices/{name}
     POST   /diacritize {"text": "...", "engine": "lightblue"} -> {"text": "<with niqqud>"}
@@ -121,13 +122,17 @@ from engines import (
     discard_voice_stash,
     level,
     load_engines,
+    options_to_save,
     prepared_clip,
+    readings_versions,
     remove_voice_files,
     restore_voice_files,
+    saved_options,
     split_sentences,
     stash_voice_files,
     stop_workers,
     voice_clips,
+    with_defaults,
 )
 from documents import MAX_DOCUMENT_CHARS, Jobs, extract_text, split_chapters, zip_chapters
 from engines import check_recording
@@ -328,7 +333,7 @@ class TTSRequest(BaseModel):
     speed: float = Field(1.0, ge=0.5, le=2.0)
     format: str = Field("wav", pattern="^(wav|mp3|flac|opus|pcm)$")
     # Per-engine settings, {engine: {key: value}}; the keys each engine takes are in GET /options.
-    # Missing keys keep the engine's defaults.
+    # Missing keys get the setting's "api_default" if it has one, else its "default".
     options: dict[str, dict[str, Any]] = {}
     # Silence between sentences, seconds.
     sentence_pause: float = Field(SENTENCE_GAP, ge=0.0, le=2.0)
@@ -353,7 +358,8 @@ class TTSRequest(BaseModel):
         left at their defaults are left out, so readings made before they existed keep their
         cache keys."""
         out = self.model_dump(exclude={"text", "format", "use_cache"})
-        if not any(self.options.values()):
+        out["options"] = options_to_save(self.options, option_specs(self.voice, *self.speakers.values()))
+        if not out["options"]:
             out.pop("options")
         if self.sentence_pause == SENTENCE_GAP:
             out.pop("sentence_pause")
@@ -366,8 +372,14 @@ class TTSRequest(BaseModel):
         legacy = {"exaggeration": self.exaggeration, "cfg_weight": self.cfg_weight,
                   "temperature": self.temperature, "emotion": self.emotion}
         specs = getattr(engine, "option_specs", [])
-        given = self.options.get(engine.name, {})
+        given = with_defaults(specs, self.options.get(engine.name, {}))
         return clean_options(specs, {**{k: v for k, v in legacy.items() if engine.name in ("chatterbox", "zonos")}, **given})
+
+
+def option_specs(*voice_ids: str) -> dict[str, list[dict]]:
+    """{engine: its settings} for the engines of these voices."""
+    names = {voice_id.rpartition("/")[0] or "chatterbox" for voice_id in voice_ids}
+    return {name: getattr(engines[name], "option_specs", []) for name in names if name in engines}
 
 
 class DiacritizeRequest(BaseModel):
@@ -460,7 +472,9 @@ def plan(req: TTSRequest) -> list[tuple]:
 
 
 def request_key(req: TTSRequest, items: list[tuple]) -> str:
-    return cache_key(items=items, **req.settings())
+    used = {i[1].rpartition("/")[0] or "chatterbox" for i in items if i[0] == "speech"}
+    changed = readings_versions(used, engines)
+    return cache_key(items=items, **req.settings(), **({"versions": changed} if changed else {}))
 
 
 def speak_item(item: tuple, req: TTSRequest) -> tuple[np.ndarray, int]:
@@ -576,7 +590,8 @@ def list_voices():
 
 @app.get("/options")
 def list_options():
-    """Each engine's settings: [{key, type: range|select|toggle|seed, default, min, max, step, choices}]."""
+    """Each engine's settings: [{key, type: range|select|toggle|seed, default, min, max, step, choices}].
+    "api_default", where it differs from the web UI's "default": what a request without the setting gets."""
     return {e.name: getattr(e, "option_specs", []) for e in engines.values()}
 
 
@@ -706,7 +721,8 @@ def diacritize(req: DiacritizeRequest):
     if engine is None:
         raise HTTPException(400, f"Unknown engine '{req.engine}'")
     text = prepare(req.text, dictionary, req.normalize)
-    options = clean_options(getattr(engine, "option_specs", []), req.options.get(engine.name, {}))
+    specs = getattr(engine, "option_specs", [])
+    options = clean_options(specs, with_defaults(specs, req.options.get(engine.name, {})))
     chosen = {"phonemes": options["phonemes"]} if engine.uses_niqqud and "phonemes" in options else {}
     return {
         "text": engine.diacritize(text, **chosen),
@@ -943,7 +959,8 @@ def library_regenerate(item_id: str, index: int, edit: SentenceEdit):
     if not (0 <= index < len(meta["items"])) or meta["items"][index]["kind"] != "speech":
         raise HTTPException(404, "No such sentence.")
     item = meta["items"][index]
-    req = TTSRequest(text="x", **meta["settings"])
+    saved = meta["settings"]
+    req = TTSRequest(text="x", **{**saved, "options": saved_options(saved.get("options", {}), option_specs(item["voice"]))})
     text = prepare(edit.text, dictionary, req.normalize) if edit.text else item["text"]
     audio, rate = speak_item(("speech", item["voice"], text), req)
     meta = library.replace_sentence(item_id, index, text, audio, rate)

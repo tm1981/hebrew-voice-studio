@@ -107,6 +107,21 @@ def level(audio: np.ndarray, rms: float, peak: float) -> np.ndarray:
     return (audio * min(rms / now, peak / top)).astype(np.float32)
 
 
+def shorten_edges(audio: np.ndarray, sample_rate: int, keep: float) -> np.ndarray:
+    """audio without the silence at its start and end, but for `keep` seconds of each. Silence is 55 dB
+    under the loud parts: a soft last consonant is far above that, a model's own silence far below."""
+    frame = sample_rate // 100
+    frames = len(audio) // frame
+    if not frames:
+        return audio
+    loudness = np.sqrt((audio[: frames * frame].reshape(-1, frame) ** 2).mean(axis=1))
+    heard = np.flatnonzero(loudness > max(np.percentile(loudness, 95) * 10 ** (-55 / 20), 1e-5))
+    if not len(heard):
+        return audio
+    margin = int(keep * sample_rate)
+    return audio[max(0, heard[0] * frame - margin): (heard[-1] + 1) * frame + margin]
+
+
 def is_fresh(cache: Path, *sources: Path) -> bool:
     return cache.exists() and all(cache.stat().st_mtime >= s.stat().st_mtime for s in sources)
 
@@ -243,8 +258,9 @@ def join_with_pauses(parts: list[np.ndarray], sample_rate: int) -> np.ndarray:
 
 # Per-engine settings (the web UI's Advanced panel). Each engine lists specs; the UI draws a
 # control per spec (its label and hint come from the UI's translations, "opt.<key>") and the
-# server passes the cleaned values to engine.synthesize() as keyword arguments. The defaults
-# are the engines' settings before these options existed, so an untouched panel changes nothing.
+# server passes the cleaned values to engine.synthesize() as keyword arguments. A request that
+# doesn't mention a setting gets its "api_default" if it has one, else its "default", which is also
+# where the web UI's control starts.
 def rng(key: str, default: float, lo: float, hi: float, step: float) -> dict:
     return {"key": key, "type": "range", "default": default, "min": lo, "max": hi, "step": step}
 
@@ -262,14 +278,16 @@ def text(key: str, default: str = "", limit: int = 300) -> dict:
 
 
 SEED = {"key": "seed", "type": "seed", "default": None}  # None: random (or the engine's fixed seed)
-PHONEMES = choice("phonemes", list(hebrew_phonemes.FILES), hebrew_phonemes.DEFAULT)
+# The web UI starts on RenikudPlus; the API reads with KolAI unless asked for RenikudPlus.
+PHONEMES = {**choice("phonemes", list(hebrew_phonemes.FILES), hebrew_phonemes.DEFAULT), "api_default": "kolai"}
 
 
 def bluev3_options() -> list[dict]:
-    """The bundle's 8 steps and guidance 4.0. "match" (bluev3_match.py) tunes a voice on an NVIDIA GPU;
-    without one it would take minutes, so it isn't offered."""
-    match = [toggle("match")] if torch.cuda.is_available() else []
-    return [PHONEMES, *match, rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]
+    """The bundle's 8 steps and guidance 4.0. KolAI and "match" (bluev3_match.py) are on: the owner's
+    choice by ear. "match" tunes a voice on an NVIDIA GPU; without one it would take minutes, so it
+    isn't offered."""
+    match = [toggle("match", True)] if torch.cuda.is_available() else []
+    return [choice("phonemes", list(hebrew_phonemes.FILES), "kolai"), *match, rng("steps", 8, 4, 16, 1), rng("guidance", 4.0, 1.0, 8.0, 0.5), SEED]
 
 
 # F5 on a Mac: almost all its time is the flow model's steps, and 16 read like 32 at twice the speed
@@ -301,6 +319,41 @@ def clean_options(specs: list[dict], values: dict) -> dict:
             value = default
         out[key] = value
     return out
+
+
+# The settings whose defaults have changed, with what they were. A saved reading that doesn't mention
+# them was made with these, so they are the values that are left out when a reading is saved: readings
+# made before the change keep their cache keys and, when a sentence is edited, their pronunciation and voice.
+FORMER_DEFAULTS = {"phonemes": "renikud", "match": False}
+
+
+def with_defaults(specs: list[dict], given: dict) -> dict:
+    """An engine's settings from a request, with today's defaults written out for those that changed."""
+    now = {s["key"]: s.get("api_default", s["default"]) for s in specs if s["key"] in FORMER_DEFAULTS}
+    return {**now, **{key: value for key, value in given.items() if value is not None}}
+
+
+def options_to_save(options: dict, specs: dict[str, list[dict]]) -> dict:
+    """A request's options ({engine: {key: value}}) as kept with the reading, which was made by the
+    engines in specs ({engine: its settings})."""
+    used = {**options, **{name: with_defaults(own, options.get(name, {})) for name, own in specs.items()}}
+    kept = {name: {k: v for k, v in given.items() if k not in FORMER_DEFAULTS or v != FORMER_DEFAULTS[k]}
+            for name, given in used.items()}
+    return {name: given for name, given in kept.items() if given}
+
+
+def saved_options(saved: dict, specs: dict[str, list[dict]]) -> dict:
+    """The options of a saved reading as a request that reads the same way again."""
+    then = {name: {s["key"]: FORMER_DEFAULTS[s["key"]] for s in own if s["key"] in FORMER_DEFAULTS}
+            for name, own in specs.items()}
+    return {**saved, **{name: {**former, **saved.get(name, {})} for name, former in then.items() if former}}
+
+
+def readings_versions(names, engines: dict) -> dict[str, int]:
+    """{engine: version} for those of the named engines whose sound has changed since their first readings
+    ("readings_version"). Part of a reading's cache key, so an older reading isn't played for a new request."""
+    versions = {name: getattr(engines.get(name), "readings_version", 1) for name in names}
+    return {name: version for name, version in versions.items() if version > 1}
 
 
 class OnDemand:
@@ -777,15 +830,26 @@ class BlueV3Engine:
 
     Measured on an M5 Pro, 12 Hebrew sentences, Whisper word check: about 21x real time; 10 of 12
     word for word with noa, 11 of 12 with adam and with a recorded voice (LightBlue noa 10, Blue 2.5 12).
-    Known slip of the normaliser: "250 ₪" is read digit by digit ("250 שקלים" is fine)."""
+    Known slip of the normaliser: "250 ₪" is read digit by digit ("250 שקלים" is fine).
+
+    Pace (2026-12-26, syllables a second, 39 Hebrew sentences): noa 5.6 and cloned voices 5.2 to 5.3, which
+    the owner set to 1.2-1.35x to sound normal. The bundle's voices carry a pace correction per language
+    that a clone lacks, so clones get their mean (1.08 in Hebrew); and all Hebrew is read HEBREW_PACE times
+    as fast. A clone at 1.2x or 1.4x had no more wrong words (Whisper, 3 voices x 46 readings each: 9 at
+    1.0, 10 at 1.2, 8 at 1.4). The model also ends a sentence with 0.4 s of silence, now EDGE_SILENCE.
+    The pace that suits a sentence differs by about 8% from one to the next, in the other engines too."""
 
     name = "bluev3"
+    readings_version = 2  # 2: the pace above
+    HEBREW_PACE = 1.1
+    EDGE_SILENCE = 0.1  # seconds kept before and after a sentence
     label = "BlueV3"
     custom_voices = True
     uses_niqqud = False
     strips_niqqud = True  # RenikudPlus reads unpointed text: the runtime removes typed niqqud
     onnx_dir = ROOT / "models" / "bluev3" / "onnx"
     voices_dir = ROOT / "models" / "bluev3" / "voices"
+    MATCH_RETRY_SECONDS = 300
     LANGUAGES = {"he", "en", "de", "es", "it", "ru"}  # Yiddish needs the bundle's frontend/yi, not fetched
     option_specs = bluev3_options()
 
@@ -802,11 +866,21 @@ class BlueV3Engine:
         self.lock = threading.Lock()
         self.match_lock = threading.Lock()  # one voice is tuned at a time, while others are read
         self.recordings: dict[str, Path] = {}  # custom voice -> its prepared recording
-        self.closer: dict = {}  # custom voice -> (its recording's time stamp, the style tuned to it)
+        self.closer: dict = {}  # custom voice -> (its recording's time stamp, the style tuned to it or None)
+        self.match_again: dict[str, float] = {}  # voice whose match failed -> when to try it again
         self.voices = {p.stem: load_voice_style([str(p)]) for p in sorted(self.voices_dir.glob("*.json"))}
         self.builtin_voices = set(self.voices)
+        self.clone_pace = self._built_in_pace()
         load_custom_voices(self)
         self.synthesize("שלום", "noa", 1.0)  # warm-up; also loads the G2P model
+
+    def _built_in_pace(self) -> dict[str, float] | None:
+        """The built-in voices' mean pace correction, {language: factor}. The model gives a sentence nearly
+        the same length in every voice, so it suits a recorded voice as well."""
+        from blue_onnx import mean_speed_scale
+
+        mean = mean_speed_scale([scale for style in self.voices.values() for scale in style.speed_scale or []])
+        return mean[0] if mean else None
 
     def add_voice(self, name: str, audio_path: Path) -> None:
         """The reference encoder reads the first 9 s of a clip, so several clips each give a style,
@@ -827,27 +901,29 @@ class BlueV3Engine:
                 for key in ("style_ttl", "style_dp")}}
             cache.write_text(json.dumps(payload), encoding="utf-8")
         with self.lock:
-            self.voices[name] = self._style_from_payload(payload)
+            self.voices[name] = self._style_from_payload({**payload, "speed_scale": self.clone_pace})
             self.recordings[name] = audio_path
 
     def remove_voice(self, name: str) -> None:
         with self.lock:
-            for kept in (self.voices, self.recordings, self.closer):
+            for kept in (self.voices, self.recordings, self.closer, self.match_again):
                 kept.pop(name, None)
 
-    def _text_ids(self, text: str) -> np.ndarray:
-        """Hebrew text as the numbers the model reads, by the same steps as a reading."""
+    def _text_ids(self, text: str, language: str) -> np.ndarray:
+        """Text as the numbers the model reads, by the same steps as a reading."""
         from blue_onnx import prepare_text_for_synthesis, strip_lang_tags_from_phoneme_string, tag_latin_runs
 
         phonemizer = hebrew_phonemes.load(hebrew_phonemes.DEFAULT)
         with self.lock:
             self.tts.g2p.renikud = phonemizer
-            tagged = tag_latin_runs(prepare_text_for_synthesis(text, lang="he", mark_slow=False), "he")
-            phonemes = strip_lang_tags_from_phoneme_string(self.tts.g2p.phonemize(tagged, lang="he"))
-            return self.tts.text_processor([phonemes], ["he"], self.tts.affricate_ligatures, self.tts.lang_tags)[0][0]
+            tagged = tag_latin_runs(prepare_text_for_synthesis(text, lang=language, mark_slow=False), language)
+            phonemes = strip_lang_tags_from_phoneme_string(self.tts.g2p.phonemize(tagged, lang=language))
+            return self.tts.text_processor([phonemes], [language], self.tts.affricate_ligatures, self.tts.lang_tags)[0][0]
 
     def _closer(self, name: str):
-        """The voice tuned to its recording (bluev3_match.py): made on first use, then kept on disk."""
+        """The voice tuned to its recording (bluev3_match.py) and its share of the guidance: made on first
+        use, then kept on disk. The plain voice where there is nothing to tune to, and for the next
+        MATCH_RETRY_SECONDS after a match failed (a full GPU, no internet): reading goes on without it."""
         import bluev3_match
 
         def stamp_now():
@@ -859,31 +935,49 @@ class BlueV3Engine:
                           "so the match was thrown away. Read again to use the current recording.")
         with self.match_lock:
             with self.lock:
-                recording, stamp = self.recordings.get(name), stamp_now()
+                recording, stamp, plain = self.recordings.get(name), stamp_now(), (self.voices.get(name), 1.0)
+                known, style = self.closer.get(name, (None, None))
             if stamp is None:
                 raise gone
-            if self.closer.get(name, (None,))[0] != stamp:
+            if known != stamp:
                 cache = recording.with_suffix(".bluev3-match.json")
                 payload = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
                 made_by = {"match": bluev3_match.VERSION, "recording": stamp}
-                made_now = any(payload.get(key) != value for key, value in made_by.items())
-                if made_now:
-                    if OnDemand.before_load:
-                        OnDemand.before_load(self)
-                    payload = {**bluev3_match.closer_style(recording, self._text_ids, self.onnx_dir),
-                               "model": self.tts.release["model"], **made_by}
-                style = self._style_from_payload(payload)
+                make = any(payload.get(key) != value for key, value in made_by.items())
+                if make:
+                    if time.monotonic() < self.match_again.get(name, 0):
+                        return plain
+                    payload = self._make_match(name, recording)
+                style = None
+                if payload and "style_ttl" in payload:
+                    style = self._style_from_payload({**payload, "speed_scale": self.clone_pace})
                 # Deleting a voice calls remove_voice, which takes this lock, and then removes its files. So
                 # either the voice is seen to be gone here, or what is written here is removed with the rest.
                 with self.lock:
                     if stamp_now() != stamp:
                         raise gone
-                    if made_now:
-                        cache.write_text(json.dumps(payload), encoding="utf-8")
+                    if payload is None:
+                        self.match_again[name] = time.monotonic() + self.MATCH_RETRY_SECONDS
+                        return plain
+                    if make:
+                        cache.write_text(json.dumps({**payload, **made_by}), encoding="utf-8")
                     self.closer[name] = stamp, style
-            else:
-                style = self.closer[name][1]
-            return style, bluev3_match.GUIDANCE
+            return plain if style is None else (style, bluev3_match.GUIDANCE)
+
+    def _make_match(self, name: str, recording: Path) -> dict | None:
+        """A voice file; one without a style where there is nothing to tune to; None if it failed."""
+        import bluev3_match
+
+        try:
+            if OnDemand.before_load:
+                OnDemand.before_load(self)
+            return {**bluev3_match.closer_style(recording, self._text_ids, self.onnx_dir), "model": self.tts.release["model"]}
+        except bluev3_match.NothingToMatch as e:
+            print(f"[bluev3] {name}: no closer match, {e}", flush=True)
+            return {}
+        except Exception as e:  # the reading matters more than how close the voice is
+            print(f"[WARN] {name}: making a closer match failed, so it is read in the plain voice: {e}", flush=True)
+            return None
 
     def diacritize(self, text: str) -> str:
         return strip_niqqud(text)
@@ -895,14 +989,15 @@ class BlueV3Engine:
         phonemizer = hebrew_phonemes.load(phonemes)  # as the package loads it: typed niqqud is ignored
         closer = match and voice in self.recordings  # the built-in voices have no recording to tune to
         style, share = self._closer(voice) if closer else (self.voices[voice], 1.0)
+        pace = self.HEBREW_PACE if language == "he" else 1.0
         with self.lock:
             self.tts.g2p.renikud = phonemizer
             if seed is not None:
                 np.random.seed(seed)  # the flow starts from np.random noise
             audio, _ = self.tts(text, lang=language, style=style, total_step=int(steps),
-                                cfg_scale=float(guidance) * share, speed=speed, normalize_text=True,
+                                cfg_scale=float(guidance) * share, speed=speed * pace, normalize_text=True,
                                 silence_duration=PAUSE_SECONDS)
-        audio = audio[0] if audio.ndim == 2 else audio
+        audio = shorten_edges(audio[0] if audio.ndim == 2 else audio, self.sample_rate, self.EDGE_SILENCE)
         return self._limit_peak(audio).astype(np.float32)
 
 

@@ -16,7 +16,7 @@ a cloud service.
 |---|---|---|---|---|
 | **LightBlue** (BlueTTS v2) | CPU, in the server | adam, daniel, lily, noa | yes (rough: tone only) | Very fast; the default. Reads English inside Hebrew text. |
 | **Blue 2.5** (BlueTTS v2.5) | CPU, in the server | Female (Hebrew), Christabel, Liberty, Decker, Jason | yes (voice likeness on par with LightBlue) | Newer model by LightBlue's author (more training, 7 languages in its mix); about half LightBlue's speed. |
-| **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself; niqqud you type is ignored. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. Reads "250 ₪" digit by digit (write "250 שקלים"). |
+| **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself; niqqud you type is ignored. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. The app reads Hebrew a little faster than the model's own pace, which sounded slow, and shortens the silence after each sentence. Reads "250 ₪" digit by digit (write "250 שקלים"). |
 | **Kokoro** Hebrew | CPU, in the server | shaul, plus heart, bella, emma, michael and their blends with Shaul | no | Fast and clear. Non-commercial license. |
 | **Piper noa** (Piper VITS, thewh1teagle) | CPU, in the server | noa | no | The fastest: about 25x real time on the CPU, 22 kHz. Trained on Hebrew made with Chatterbox, so it sounds like Chatterbox's voice. 0 of 15 test sentences wrong, 1 of 7 long ones. |
 | **Chatterbox** Multilingual | GPU, in the server | default | yes | Expression and voice-adherence controls. About 4x real time, about 4 GB. Also reads Arabic. |
@@ -485,26 +485,32 @@ folder; the server starts minimized when you sign in). `remove_autostart.bat` un
   unused for a while (30 minutes by default; can be changed or turned off) unload by
   themselves. An unloaded engine stays in the voice list; API requests load it too. Loading
   takes 10 to 60 seconds (VibeVoice 7B about 3 minutes). An engine that is reading isn't unloaded.
-- **Advanced** (under the Read settings): the pause between sentences, and the selected
-  engine's own settings, such as quality steps, text adherence, variation, a seed (the same
-  number gives the same reading again), Kokoro's blend with Shaul, OmniVoice's voice design
-  (age, pitch, whisper, accent) and Zonos's emotion and pitch variation. Each engine keeps
-  its own values; the defaults are how the engines read without them. Settings are saved
-  with each reading, so re-reading a sentence uses the same ones.
+- **Advanced** (under the Read settings): the pause between sentences, and the selected engine's own
+  settings, such as quality steps, text adherence, variation, a seed (the same number gives the same
+  reading again), Kokoro's blend with Shaul, OmniVoice's voice design (age, pitch, whisper, accent)
+  and Zonos's emotion and pitch variation. Each engine keeps its own values. Settings are saved with
+  each reading, so re-reading a sentence uses the same ones.
 - **Hebrew pronunciation** (in Advanced, for LightBlue, Blue 2.5, BlueV3, Piper noa, QwenTTS-he,
-  Magpie and VoXtream3) picks the model that decides how each word is said. **RenikudPlus** is the default.
-  **KolAI** is better with names, stress and gender, and reads more formally ("umachar" where people
-  say "vemachar"). It downloads 620 MB into `models\kolai-nikud` the first time it's chosen. In the
-  API: `"options": {"bluev3": {"phonemes": "kolai"}}`.
+  Magpie and VoXtream3) picks the model that decides how each word is said. **KolAI** is better with
+  names, stress and gender, and reads more formally ("umachar" where people say "vemachar");
+  **RenikudPlus** reads more like everyday speech. BlueV3 starts on KolAI and the other engines on
+  RenikudPlus. Requests from other programs (the API, the OpenAI-style API, Home Assistant) get KolAI
+  in every one of these engines unless they ask otherwise:
+  `"options": {"piper": {"phonemes": "renikud"}}`. KolAI downloads 620 MB into `models\kolai-nikud`
+  the first time it's used.
 - **Closer match** (in Advanced, for BlueV3 with your own voices; needs an NVIDIA GPU) tunes the voice
-  to its recording. It is off by default, and turning it off brings back the usual clone. It works from
-  up to a minute of the recording, in Hebrew. The first reading of each voice waits about 15 seconds on
-  an RTX 5090 while the match is made, using up to 4.3 GB of GPU memory; after that BlueV3 reads on the
-  CPU as fast as before. The very first time it also downloads 288 MB into `models\bluev3-torch`, and
-  the recording cleaner (1 GB) and Whisper (1.6 GB) if they aren't there yet. In a blind test one voice
-  of three came out closer every time and the other two showed no clear difference. With it on, Text
-  adherence works at three quarters of its setting (4 acts as 3), which suits these voices. In the API:
-  `"options": {"bluev3": {"match": true}}`.
+  to its recording. It is on by default, in the API too; turning it off brings back the usual clone.
+  It works from up to a minute of the recording, in Hebrew or English. The first reading of each voice
+  waits about 15 to 30 seconds on an RTX 5090 while the match is made, using up to 4.3 GB of GPU
+  memory; after that BlueV3 reads on the CPU as fast as before. It helps most when reading Hebrew:
+  with four recordings in English, German and Arabic, Hebrew came out closer to the speaker and
+  English no closer. If the match can't be made (no speech in the recording, a full GPU, no internet),
+  the voice is read as the usual clone and the server's log says why; after a failure it is tried
+  again 5 minutes later. The very first time it also downloads 288 MB into `models\bluev3-torch`, and
+  the recording cleaner (1 GB) and Whisper (1.6 GB) if they aren't there yet. In a blind test one
+  voice of three came out closer every time and the other two showed no clear difference. With it on,
+  Text adherence works at three quarters of its setting (4 acts as 3), which suits these voices. To
+  turn it off in the API: `"options": {"bluev3": {"match": false}}`.
 - **Presets** keep a set of settings under a name; **Aa** changes the fonts and text size;
   **EN | עב** switches the interface language.
 
@@ -524,6 +530,7 @@ curl http://localhost:8010/voices
 
 # Each engine's settings (key, type, default, range)
 curl http://localhost:8010/options
+#   "api_default", where a setting has one, is what a request without it gets; "default" is where the page starts
 curl http://localhost:8010/engines/info
 #   used in a request as {"options": {"magpie": {"temperature": 0.5, "seed": 7}}, "sentence_pause": 0.4, ...}
 ```
@@ -625,7 +632,7 @@ sits inside a volume. The backup holds the API key, so keep it private. From scr
 | `workers/` | The GPU engines' servers, each run in its own conda env. |
 | `engine_info.json` | What each engine can do, from tests and listening: the page's engine info box. |
 | `text_prep.py`, `niqqud.py`, `script.py` | Hebrew normalization, niqqud handling, pauses and dialogue. |
-| `tests/` | Checks for how text becomes words, engine loading and failures, the library and document jobs, and speed; run `python -m unittest discover tests`. |
+| `tests/` | Checks for how text becomes words, engine loading and failures, the library and document jobs, defaults, and speed; run `python -m unittest discover tests`. |
 | `library.py`, `documents.py` | Saved readings and long-document jobs. |
 | `speed.py`, `gpu_room.py` | Changing a reading's pace without changing its sound; making room on the GPU before an engine loads. |
 | `backup.py`, `wyoming_service.py` | Backup/restore of your data; the Wyoming server for Home Assistant. |

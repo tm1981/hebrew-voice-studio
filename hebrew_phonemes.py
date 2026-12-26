@@ -1,9 +1,11 @@
 """The Hebrew pronunciation models an engine can read with (the "phonemes" setting).
 
-renikud: RenikudPlus, the default, and what these engines' voices were trained on.
+renikud: RenikudPlus, where the web UI starts (but for BlueV3), and what these engines' voices were
+         trained on.
 kolai:   KolAI-Nikud, a fine-tune of it in the same file format. On MILIM-Bench (1,653 sentences) it is
          better at names, stress and gender, and worse at everyday speech, because it reads more formally
-         ("umachar" where people say "vemachar"). Overall 73.1% against 71.6%.
+         ("umachar" where people say "vemachar"). Overall 73.1% against 71.6%. BlueV3's default, and
+         what the API reads with unless asked for another (engines.PHONEMES).
 
 Only the standard library here: the GPU workers import it from their envs too.
 """
