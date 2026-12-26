@@ -370,6 +370,7 @@ class OnDemand:
     # Set by the server: called with the engine just before it loads, to free GPU memory for it
     # (gpu_room.py). -> None, or a sentence saying it doesn't fit, used if the load then fails.
     before_load = None
+    after_match = None  # set by the server: called with BlueV3 after a closer match, made or not, to give room back
 
     def ensure_loaded(self) -> None:
         """Call with self.lock held."""
@@ -834,13 +835,16 @@ class BlueV3Engine:
     Pace (2026-12-26, syllables a second, 39 Hebrew sentences): noa 5.6 and cloned voices 5.2 to 5.3, which
     the owner set to 1.2-1.35x to sound normal. The bundle's voices carry a pace correction per language
     that a clone lacks, so clones get their mean (1.08 in Hebrew); and all Hebrew is read HEBREW_PACE times
-    as fast (1.1 at first, "maybe a bit fast" to the owner, who compared it with 0.9 times that). A clone at 1.2x or 1.4x had no more wrong words (Whisper, 3 voices x 46 readings each: 9 at
+    as fast (1.1 was "maybe a bit fast" to the owner and
+    1.05 "a bit slow" in all of 6 texts, so 1.1 again). A clone at 1.2x or 1.4x had no more wrong words (Whisper, 3 voices x 46 readings each: 9 at
     1.0, 10 at 1.2, 8 at 1.4). The model also ends a sentence with 0.4 s of silence, now EDGE_SILENCE.
+    The model adds about 0.9 s to a sentence of any length, so short ones are read slower (4.7 syllables a
+    second against 6.2); evened out, the owner heard almost no difference in a blind test, so it was left.
     The pace that suits a sentence differs by about 8% from one to the next, in the other engines too."""
 
     name = "bluev3"
-    readings_version = 3  # 2 and 3: the pace above
-    HEBREW_PACE = 1.05
+    readings_version = 4  # 2 and 3: the pace above; 4: pace, and no plain reading kept for one with a match
+    HEBREW_PACE = 1.1
     EDGE_SILENCE = 0.1  # seconds kept before and after a sentence
     label = "BlueV3"
     custom_voices = True
@@ -867,6 +871,7 @@ class BlueV3Engine:
         self.recordings: dict[str, Path] = {}  # custom voice -> its prepared recording
         self.closer: dict = {}  # custom voice -> (its recording's time stamp, the style tuned to it or None)
         self.match_again: dict[str, float] = {}  # voice whose match failed -> when to try it again
+        self.match_failed: dict[str, str] = {}  # and why it failed, until one is made
         self.voices = {p.stem: load_voice_style([str(p)]) for p in sorted(self.voices_dir.glob("*.json"))}
         self.builtin_voices = set(self.voices)
         self.clone_pace = self._built_in_pace()
@@ -905,7 +910,7 @@ class BlueV3Engine:
 
     def remove_voice(self, name: str) -> None:
         with self.lock:
-            for kept in (self.voices, self.recordings, self.closer, self.match_again):
+            for kept in (self.voices, self.recordings, self.closer, self.match_again, self.match_failed):
                 kept.pop(name, None)
 
     def _text_ids(self, text: str, language: str) -> np.ndarray:
@@ -946,7 +951,7 @@ class BlueV3Engine:
                 if make:
                     if time.monotonic() < self.match_again.get(name, 0):
                         return plain
-                    payload = self._make_match(name, recording)
+                    payload, why = self._make_match(name, recording)
                 style = None
                 if payload and "style_ttl" in payload:
                     style = self._style_from_payload({**payload, "speed_scale": self.clone_pace})
@@ -957,26 +962,39 @@ class BlueV3Engine:
                         raise gone
                     if payload is None:
                         self.match_again[name] = time.monotonic() + self.MATCH_RETRY_SECONDS
+                        self.match_failed[name] = why
                         return plain
                     if make:
                         cache.write_text(json.dumps({**payload, **made_by}), encoding="utf-8")
                     self.closer[name] = stamp, style
+                    self.match_failed.pop(name, None)
             return plain if style is None else (style, bluev3_match.GUIDANCE)
 
-    def _make_match(self, name: str, recording: Path) -> dict | None:
-        """A voice file; one without a style where there is nothing to tune to; None if it failed."""
+    def _make_match(self, name: str, recording: Path) -> tuple[dict | None, str]:
+        """A voice file; one without a style where there is nothing to tune to; None and the reason if it failed."""
         import bluev3_match
 
+        short = None
         try:
             if OnDemand.before_load:
-                OnDemand.before_load(self)
-            return {**bluev3_match.closer_style(recording, self._text_ids, self.onnx_dir), "model": self.tts.release["model"]}
+                short = OnDemand.before_load(self)
+            return {**bluev3_match.closer_style(recording, self._text_ids, self.onnx_dir), "model": self.tts.release["model"]}, ""
         except bluev3_match.NothingToMatch as e:
             print(f"[bluev3] {name}: no closer match, {e}", flush=True)
-            return {}
+            return {}, ""
         except Exception as e:  # the reading matters more than how close the voice is
             print(f"[WARN] {name}: making a closer match failed, so it is read in the plain voice: {e}", flush=True)
-            return None
+            full = "The GPU's memory is full." if "out of memory" in str(e).lower() else ""
+            return None, short or full or (str(e).strip().splitlines() or [type(e).__name__])[0][:200]
+        finally:
+            if OnDemand.after_match:
+                OnDemand.after_match(self)
+
+    def reading_note(self, voice: str, match=False, **_) -> dict | None:
+        """What the listener should know about the reading just made: its closer match failed, and why.
+        The server doesn't keep such a reading for the next request."""
+        reason = self.match_failed.get(voice) if match else None
+        return {"kind": "match_failed", "voice": voice, "reason": reason} if reason else None
 
     def diacritize(self, text: str) -> str:
         return strip_niqqud(text)

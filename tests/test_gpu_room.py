@@ -56,6 +56,14 @@ class MakeRoomTest(unittest.TestCase):
         self.assertIsNone(make_room(new, new.size, gpu.free, [recent, older, oldest], set(), quiet))
         self.assertEqual([oldest.loaded, older.loaded, recent.loaded], [False, False, True])
 
+    def test_a_short_job_may_borrow_the_room_of_kept_engines_after_the_others(self):
+        kept, idle, busy = Fake("kept", 8, 900), Fake("idle", 8, 60), Fake("busy", 6, idle_seconds=1)
+        gpu, borrowed = Gpu(kept, idle, busy), []  # 2 GB free
+        self.assertIsNone(make_room(Fake("job", 4, loaded=False), 4, gpu.free, [kept, idle, busy], {"kept"}, quiet, borrowed))
+        self.assertEqual((idle.loaded, kept.loaded, borrowed), (False, True, []))
+        self.assertIsNone(make_room(Fake("job", 15, loaded=False), 15, gpu.free, [kept, busy], {"kept"}, quiet, borrowed))
+        self.assertEqual((kept.loaded, busy.loaded, borrowed), (False, True, [kept]))
+
     def test_kept_busy_and_just_used_engines_stay_and_the_note_says_so(self):
         kept, busy, reading = Fake("kept", 8), Fake("busy", 8), Fake("reading", 6, idle_seconds=1)
         new = Fake("new", 10, loaded=False)

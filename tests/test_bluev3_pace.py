@@ -73,8 +73,8 @@ class PaceTest(unittest.TestCase):
         self.assertEqual(self.speeds, [engines.BlueV3Engine.HEBREW_PACE, 1.5 * engines.BlueV3Engine.HEBREW_PACE, 1.5])
 
     def test_the_pace_is_between_the_two_the_owner_tried(self):
-        """At 1.1 "maybe a bit fast"; 0.9 times that was the other speed they compared it with."""
-        self.assertTrue(0.99 < engines.BlueV3Engine.HEBREW_PACE < 1.1)
+        """1.05 was "a bit slow" (6 of 6 texts, 2026-12-27); 1.2 on top of the clones' correction "a bit fast"."""
+        self.assertTrue(1.05 < engines.BlueV3Engine.HEBREW_PACE < 1.2)
 
     def test_a_reading_has_short_silence_at_its_ends(self):
         self.assertAlmostEqual(len(self.engine.synthesize("שלום", "noa", 1.0)) / RATE, 1.2, delta=0.02)
@@ -100,7 +100,7 @@ class PaceTest(unittest.TestCase):
 class OlderReadingsTest(unittest.TestCase):
     def test_a_changed_engine_does_not_replay_its_older_readings(self):
         self.assertEqual(engines.readings_versions(["bluev3", "lightblue", "gone"], {"bluev3": engines.BlueV3Engine, "lightblue": engines.LightBlueEngine}),
-                         {"bluev3": 3})
+                         {"bluev3": 4})
 
     def test_other_engines_keep_theirs(self):
         self.assertEqual(engines.readings_versions(["lightblue"], {"lightblue": engines.LightBlueEngine}), {})

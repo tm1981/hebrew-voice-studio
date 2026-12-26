@@ -819,6 +819,7 @@ const STR = {
     reset: "Reset to defaults", speak: "Read aloud",
     needText: "Type some text to read.", generating: "Generating… {s}s",
     liveProgress: "Playing while the rest is generated… {n} sentences ready, {s}s",
+    matchFailed: "“{v}” was read without its closer match, so it sounds less like the speaker. {r} The app tries again after 5 minutes; free some GPU memory if you can.",
     cachedPlayed: "This text was read before with the same settings, so it played from the library.",
     noServer: "The server didn't respond. Make sure server.py is running.", serverError: "The server returned error {code}",
     cutOff: "The connection dropped before the reading finished.",
@@ -1034,6 +1035,7 @@ const STR = {
     reset: "החזרת ברירות מחדל", speak: "הקרא",
     needText: "כתבו טקסט כדי להקריא.", generating: "מייצר שמע… {s} שניות",
     liveProgress: "מקריא בזמן שהשאר נוצר… {n} משפטים מוכנים, {s} שניות",
+    matchFailed: "הקול “{v}” הוקרא בלי הדמיון המדויק, ולכן הוא נשמע פחות דומה לדובר. {r} האפליקציה תנסה שוב אחרי 5 דקות; כדאי לפנות זיכרון בכרטיס המסך.",
     cachedPlayed: "הטקסט הזה כבר הוקרא באותן הגדרות, והושמע מהספרייה.",
     noServer: "השרת לא הגיב. ודאו ש-server.py רץ.", serverError: "השרת החזיר שגיאה {code}",
     cutOff: "החיבור לשרת נקטע לפני שההקראה הסתיימה.",
@@ -2514,7 +2516,8 @@ async function speak() {
     await refreshLibrary();
     await openItem(meta.id, { blob });  // already heard live; the player is for replay and download
     clearInterval(tick);
-    setStatus(meta.cached ? t("cachedPlayed") : "");
+    if (meta.note?.kind === "match_failed") setStatus(t("matchFailed", { v: meta.note.voice, r: meta.note.reason }), true);
+    else setStatus(meta.cached ? t("cachedPlayed") : "");
   } catch (e) {
     stopLive();
     clearInterval(tick);

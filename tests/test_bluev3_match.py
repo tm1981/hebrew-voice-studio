@@ -104,7 +104,7 @@ class EngineTest(unittest.TestCase):
         self.engine = e = engines.BlueV3Engine.__new__(engines.BlueV3Engine)  # without loading the model
         e.lock, e.match_lock = threading.Lock(), threading.Lock()
         e.voices, e.closer, e.recordings = {"noa": "noa", "Dana": "plain"}, {}, {"Dana": self.recording}
-        e.match_again = {}
+        e.match_again, e.match_failed = {}, {}
         e.clone_pace, self.paces = {"he": 1.08, "en": 1.03}, []
 
         def style_from_payload(payload):
@@ -159,6 +159,41 @@ class EngineTest(unittest.TestCase):
         with mock.patch.object(engines.time, "monotonic", lambda: later + engines.BlueV3Engine.MATCH_RETRY_SECONDS + 1):
             self.engine.synthesize("שלום", "Dana", 1.0, match=True)
         self.assertEqual(self.read[-1], ("closer 1", 3.0))
+
+    def note(self):
+        return self.engine.reading_note("Dana", match=True)
+
+    def test_a_reading_without_its_match_says_why(self):
+        self.assertIsNone(self.note())
+        with self.fail_with(RuntimeError("CUDA out of memory. Tried to allocate 494.00 MiB")):
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual(self.note(), {"kind": "match_failed", "voice": "Dana", "reason": "The GPU's memory is full."})
+        self.assertIsNone(self.engine.reading_note("Dana", match=False))  # not asked for, so nothing went wrong
+        self.assertIsNone(self.engine.reading_note("noa", match=True))
+        self.engine.match_again.clear()  # the wait is over, and there is room now
+        self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertIsNone(self.note())
+
+    def test_the_reason_says_how_much_memory_was_short(self):
+        with self.fail_with(RuntimeError("CUDA out of memory")), \
+                mock.patch.object(engines.OnDemand, "before_load", lambda engine: "It needs about 4.3 GB."):
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual(self.note()["reason"], "It needs about 4.3 GB.")
+
+    def test_a_deleted_voice_leaves_no_reason(self):
+        with self.fail_with(RuntimeError("no internet")):
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.engine.remove_voice("Dana")
+        self.assertIsNone(self.note())
+
+    def test_room_is_given_back_whether_the_match_worked_or_not(self):
+        given = []
+        with mock.patch.object(engines.OnDemand, "after_match", given.append):
+            with self.fail_with(RuntimeError("CUDA out of memory")):
+                self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+            self.engine.match_again.clear()
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual(given, [self.engine] * 2)
 
     def test_voice_deleted_while_its_match_fails(self):
         def delete_and_fail(*_):

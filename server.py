@@ -477,6 +477,14 @@ def request_key(req: TTSRequest, items: list[tuple]) -> str:
     return cache_key(items=items, **req.settings(), **({"versions": changed} if changed else {}))
 
 
+def reading_note(item: tuple, req: TTSRequest) -> dict | None:
+    """Right after speak_item: what went less than well ({"kind": "match_failed", "voice", "reason"}), or
+    None. A reading with a note isn't kept for the next identical request."""
+    engine, voice = resolve_voice(item[1])
+    note = getattr(engine, "reading_note", None)
+    return note(voice, **req.engine_options(engine)) if note else None
+
+
 def speak_item(item: tuple, req: TTSRequest) -> tuple[np.ndarray, int]:
     engine, voice = resolve_voice(item[1])
     return synthesize(engine, voice, item[2], req), engine.sample_rate
@@ -763,13 +771,18 @@ def tts(req: TTSRequest):
     items = plan(req)
     key = request_key(req, items)
     t0 = time.perf_counter()
-    cached = cached_reading(req, key)
+    cached, note = cached_reading(req, key), None
     if cached is not None:
         audio, rate = cached
     else:
-        audio, rate = assemble([(i, *speak_item(i, req)) if i[0] == "speech" else (i, None, 0) for i in items],
-                               req.sentence_pause)
-        api_cache.put(key, audio, rate)
+        results = []
+        for item in items:
+            results.append((item, *speak_item(item, req)) if item[0] == "speech" else (item, None, 0))
+            if item[0] == "speech":
+                note = note or reading_note(item, req)
+        audio, rate = assemble(results, req.sentence_pause)
+        if not note:
+            api_cache.put(key, audio, rate)
     return Response(
         encode(audio, rate, req.format),
         media_type=MEDIA_TYPES[req.format],
@@ -778,6 +791,7 @@ def tts(req: TTSRequest):
             "X-Generation-Seconds": f"{time.perf_counter() - t0:.2f}",
             "X-Engine": resolve_voice(req.voice)[0].name,
             "X-Cache": "hit" if cached is not None else "miss",
+            **({"X-Note": note["kind"]} if note else {}),
         },
     )
 
@@ -806,13 +820,14 @@ def reading_pieces(req: TTSRequest) -> tuple[int, Iterator[np.ndarray]]:
     rate = max(resolve_voice(i[1])[0].sample_rate for i in items if i[0] == "speech")
 
     def pieces():
-        results, silence = [], np.zeros(0, dtype=np.float32)
+        results, silence, note = [], np.zeros(0, dtype=np.float32), None
         for item in items:
             if item[0] == "pause":
                 results.append((item, None, 0))
                 silence = np.concatenate([silence, np.zeros(int(rate * item[1]), dtype=np.float32)])
                 continue
             audio, sr = speak_item(item, req)
+            note = note or reading_note(item, req)
             if results and results[-1][0][0] == "speech":
                 silence = np.concatenate([silence, np.zeros(int(rate * req.sentence_pause), dtype=np.float32)])
             results.append((item, audio, sr))
@@ -820,7 +835,8 @@ def reading_pieces(req: TTSRequest) -> tuple[int, Iterator[np.ndarray]]:
             silence = np.zeros(0, dtype=np.float32)
         if len(silence):
             yield silence
-        api_cache.put(key, *assemble(results, req.sentence_pause))
+        if not note:
+            api_cache.put(key, *assemble(results, req.sentence_pause))
 
     return rate, pieces()
 
@@ -840,7 +856,7 @@ def tts_stream(req: TTSRequest):
       r  JSON {"items": [{"kind", "text"}], "readalong"} first: what will be read, for marking it live
       p  JSON {"seconds"}: a pause, in place of the gap between sentences (as in the saved file)
       w  JSON {"item", "words"} after a sentence's audio, with "word_timing": when each word starts and ends
-      m  JSON {"id", "audio_seconds", "generation_seconds", "cached", "items"} at the end
+      m  JSON {"id", "audio_seconds", "generation_seconds", "cached", "items", "note"} at the end (note: reading_note)
       f  the whole result in the requested format (for download)
       e  JSON {"detail"} if generation failed part-way
     """
@@ -862,16 +878,16 @@ def tts_stream(req: TTSRequest):
                     yield frame(b"w", json.dumps({"item": n, "words": item["words"]}).encode())
         yield from finish(meta, cached=True)
 
-    def finish(meta, cached):
+    def finish(meta, cached, note=None):
         info = {"id": meta["id"], "audio_seconds": meta["audio_seconds"], "cached": cached,
-                "generation_seconds": 0.0 if cached else meta["generation_seconds"], "items": item_summary(meta)}
+                "generation_seconds": 0.0 if cached else meta["generation_seconds"], "items": item_summary(meta), "note": note}
         yield frame(b"m", json.dumps(info, ensure_ascii=False).encode())
         full, rate = sf.read(library.full_path(meta["id"]), dtype="float32")
         yield frame(b"f", encode(full, rate, req.format))
 
     def generate():
         t0 = time.perf_counter()
-        results, marks = [], readalong(req, items)
+        results, marks, note = [], readalong(req, items), None
         yield outline([{"kind": i[0], "text": i[2] if i[0] == "speech" else None} for i in items], marks)
         try:
             for n, item in enumerate(items):
@@ -880,6 +896,7 @@ def tts_stream(req: TTSRequest):
                     yield pause_frame(item[1])
                     continue
                 audio, rate = speak_item(item, req)
+                note = note or reading_note(item, req)
                 yield frame(b"a", encode(audio, rate, "wav"))  # heard first; the words are timed while it plays
                 words = time_words(req, audio, rate, item[2])
                 results.append({"kind": "speech", "voice": item[1], "text": item[2], "audio": audio, "sample_rate": rate,
@@ -896,9 +913,9 @@ def tts_stream(req: TTSRequest):
         meta = library.save(
             title=req.text.strip().split("\n")[0][:60], kind="dialogue" if req.dialogue else "reading",
             text=req.text, voice=req.voice, settings=req.settings(), items=results,
-            generation_seconds=time.perf_counter() - t0, key=key, readalong=marks,
+            generation_seconds=time.perf_counter() - t0, key=None if note else key, readalong=marks,
         )
-        yield from finish(meta, cached=False)
+        yield from finish(meta, cached=False, note=note)
 
     hit = library.find(key) if req.use_cache else None
     return StreamingResponse(replay(hit) if hit else generate(), media_type="application/octet-stream")
@@ -1249,13 +1266,26 @@ def make_room_for(engine) -> str | None:
         return (total - used) / 2**30
 
     others = [e for e in gpu_parts().values() if isinstance(e, OnDemand) and e is not engine and e.loaded]
-    return gpu_room.make_room(engine, need, free_gb, others, keep_loaded)
+    # A match is made in under a minute, once for a voice, so it may take the room of "keep loaded" engines too
+    return gpu_room.make_room(engine, need, free_gb, others, keep_loaded,
+                              borrowed=borrowed_room if engine.name == "bluev3" else None)
+
+
+borrowed_room: list = []  # "keep loaded" engines unloaded for a closer match that is being made
+
+
+def give_room_back(engine) -> None:
+    while borrowed_room:
+        other = borrowed_room.pop()
+        if other.name in keep_loaded:
+            load_in_background(other)
 
 
 def watch_gpu_room() -> None:
     from engines import OnDemand
 
     OnDemand.before_load = make_room_for
+    OnDemand.after_match = give_room_back
 
 
 watch_gpu_room()
