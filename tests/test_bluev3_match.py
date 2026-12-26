@@ -132,15 +132,37 @@ class EngineTest(unittest.TestCase):
         self.assertEqual((self.read[-1][0], len(self.made)), ("closer 2", 2))
 
     def test_recording_replaced_while_the_voice_is_tuned(self):
-        def replaced_meanwhile(path, text_ids, onnx_dir):
-            later = path.stat().st_mtime + 10
-            os.utime(path, (later, later))
-            return {"style": "of the old recording"}
+        def replace():
+            later = self.recording.stat().st_mtime + 10
+            os.utime(self.recording, (later, later))
 
-        with mock.patch.object(match, "closer_style", replaced_meanwhile):
-            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assert_thrown_away_after(replace)
         self.engine.synthesize("שלום", "Dana", 1.0, match=True)
         self.assertEqual(self.read[-1][0], "closer 1")
+
+    def test_voice_deleted_while_it_is_tuned(self):
+        def delete():  # as the server does: the engine first, then the files
+            self.engine.remove_voice("Dana")
+            self.recording.unlink()
+
+        self.assert_thrown_away_after(delete)
+
+    def test_voice_deleted_just_before_it_is_tuned(self):
+        self.engine.remove_voice("Dana")
+        with self.assertRaisesRegex(ValueError, "deleted or re-recorded"):
+            self.engine._closer("Dana")
+
+    def assert_thrown_away_after(self, change):
+        """Nothing of a voice may be kept, on disk or in memory, once its recording is gone."""
+        def changed_meanwhile(path, text_ids, onnx_dir):
+            change()
+            return {"style": "of the old recording"}
+
+        with mock.patch.object(match, "closer_style", changed_meanwhile), \
+                self.assertRaisesRegex(ValueError, "deleted or re-recorded"):
+            self.engine.synthesize("שלום", "Dana", 1.0, match=True)
+        self.assertEqual((self.read, self.engine.closer), ([], {}))
+        self.assertFalse(self.recording.with_suffix(".bluev3-match.json").exists())
 
     def test_made_again_when_the_method_changes(self):
         self.engine.synthesize("שלום", "Dana", 1.0, match=True)

@@ -850,21 +850,40 @@ class BlueV3Engine:
         """The voice tuned to its recording (bluev3_match.py): made on first use, then kept on disk."""
         import bluev3_match
 
+        def stamp_now():
+            """When the voice's recording was made, or None once the voice is deleted (call with self.lock held)."""
+            recording = self.recordings.get(name)
+            return recording.stat().st_mtime_ns if recording and recording.exists() else None
+
+        gone = ValueError(f"The voice '{name}' was deleted or re-recorded while its closer match was being made, "
+                          "so the match was thrown away. Read again to use the current recording.")
         with self.match_lock:
-            recording = self.recordings[name]
-            stamp = recording.stat().st_mtime_ns  # as it was when the tuning began: it may be replaced meanwhile
+            with self.lock:
+                recording, stamp = self.recordings.get(name), stamp_now()
+            if stamp is None:
+                raise gone
             if self.closer.get(name, (None,))[0] != stamp:
                 cache = recording.with_suffix(".bluev3-match.json")
                 payload = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
                 made_by = {"match": bluev3_match.VERSION, "recording": stamp}
-                if any(payload.get(key) != value for key, value in made_by.items()):
+                made_now = any(payload.get(key) != value for key, value in made_by.items())
+                if made_now:
                     if OnDemand.before_load:
                         OnDemand.before_load(self)
                     payload = {**bluev3_match.closer_style(recording, self._text_ids, self.onnx_dir),
                                "model": self.tts.release["model"], **made_by}
-                    cache.write_text(json.dumps(payload), encoding="utf-8")
-                self.closer[name] = stamp, self._style_from_payload(payload)
-            return self.closer[name][1], bluev3_match.GUIDANCE
+                style = self._style_from_payload(payload)
+                # Deleting a voice calls remove_voice, which takes this lock, and then removes its files. So
+                # either the voice is seen to be gone here, or what is written here is removed with the rest.
+                with self.lock:
+                    if stamp_now() != stamp:
+                        raise gone
+                    if made_now:
+                        cache.write_text(json.dumps(payload), encoding="utf-8")
+                    self.closer[name] = stamp, style
+            else:
+                style = self.closer[name][1]
+            return style, bluev3_match.GUIDANCE
 
     def diacritize(self, text: str) -> str:
         return strip_niqqud(text)
