@@ -23,6 +23,9 @@ Without a seed every take is a little different; the same seed gives the same re
 Tested on 8 English sentences, 2 seeds: no words wrong in 16 for the default and for a female
 clone, 2 of 16 for a male clone. Whisper's Hebrew transcript works as the reference; a transcript
 in Latin letters was no better. At each edge of the settings 0 to 3 of 8 clones had a word wrong.
+
+Now and then a reading garbles a word and then babbles on (1 of 94, 82 s for "It cost $4,250,775 in
+2026."; good ones take 6 to 9 s). frame_limit stops it, and the sentence is read again.
 """
 import argparse
 import os
@@ -50,6 +53,22 @@ REPO = "BreezeBlue/Breeze-TTS-2"
 REVISION = "3e28c5151381a722f1d8661b4118c298caa77aa4"
 MAX_NEW_TOKENS = 1500  # the rest are breeze-tts's own infer.py values
 MAX_SEQ_LEN = 2048
+FRAMES_PER_SECOND = 12.5  # codec_config._frame_rate in the model's config.json
+# Letters per second. Good readings in three voices did 8 or more, and 3.3 or more when told to speak
+# very slowly at guidance 6, the most it goes to.
+MIN_PACE, MIN_PACE_INSTRUCTED = 5.0, 2.5
+RETAKES = 2
+
+
+def frame_limit(text: str, instruction: str) -> int:
+    """No good reading of this text has more frames than this; one that gets there has gone wrong."""
+    letters = sum(6 if c.isdigit() else  # "775" is "seven hundred seventy-five"
+                  0 if not c.isalpha() else
+                  4 if c.lower() == c.upper() else  # Chinese: a syllable each
+                  3 if c.isupper() else 1  # "FBI" is spelled out
+                  for c in text)
+    seconds = letters / (MIN_PACE_INSTRUCTED if instruction else MIN_PACE) + 3
+    return min(MAX_NEW_TOKENS, int(seconds * FRAMES_PER_SECOND))
 
 
 class BreezeBackend:
@@ -100,9 +119,6 @@ class BreezeBackend:
 
     def synthesize(self, text: str, voice: str, speed: float, temperature=0.9, top_k=50, repetition_penalty=1.1,
                    guidance=4.0, instruction="", seed=None, **_):
-        from breeze_infer.runtime import set_all_seeds, update_generation_config_for_breeze
-        from breeze_infer.templates import get_template, prepare_inputs, select_template_name
-
         # temperature 1.1 and above raises the floor between words by 5 dB. guidance stretches an
         # instructed reading (1: 5.5 s, 6: 8.8 s of audio) and cleans the floor from 2 up.
         seed = random.randrange(2 ** 31) if seed is None else int(seed)
@@ -113,23 +129,40 @@ class BreezeBackend:
         if self.voices[voice] is not None:
             entry = self._reference(voice)
             request["ref_audio_path"], request["ref_text"] = str(entry["clip"]), entry["words"]
+        frames = frame_limit(text, instruction)
+        for take in range(1 + RETAKES):
+            audio, ended = self._take(request, seed + take, frames, temperature=temperature, top_k=top_k,
+                                      repetition_penalty=repetition_penalty, guidance=guidance)
+            if ended or frames == MAX_NEW_TOKENS:  # a text this long may just need more than the model can make
+                break
+            print(f"Breeze: take {take + 1} ran on past {frames / FRAMES_PER_SECOND:.0f} s", flush=True)
+        return audio
+
+    def _take(self, request: dict, seed: int, frames: int, temperature, top_k, repetition_penalty, guidance):
+        """-> (audio, whether the model ended the reading itself, within this many frames)."""
+        from breeze_infer.runtime import set_all_seeds, update_generation_config_for_breeze
+        from breeze_infer.templates import get_template, prepare_inputs, select_template_name
+
         # Read for each reading in both modes, so these settings need no graph capture.
         update_generation_config_for_breeze(self.model, {
             "do_sample": True, "temperature": float(temperature), "top_k": int(top_k), "top_p": 1.0,
             "depth_decoder_do_sample": True, "depth_decoder_temperature": float(temperature),
             "depth_decoder_top_k": int(top_k), "depth_decoder_top_p": 1.0,
-            "max_new_tokens": MAX_NEW_TOKENS})
-        self.runtime.config = replace(self.runtime.config, repetition_penalty=float(repetition_penalty))
+            "max_new_tokens": frames})
+        self.runtime.config = replace(self.runtime.config, repetition_penalty=float(repetition_penalty),
+                                      max_new_tokens=frames)
         set_all_seeds(seed)
         # Guidance needs an instruction to steer by: without one the templates refuse any scale but 1.
         inputs = prepare_inputs(self.tokenizer, self.audio_tokenizer, self.model, [request],
                                 get_template(select_template_name(request)),
-                                guidance_scale=float(guidance) if instruction else 1.0,
+                                guidance_scale=float(guidance) if "instruction" in request else 1.0,
                                 guidance_scale_ref=None, guidance_scale_ins=None)
-        chunks = [c.audio for c in self.runtime.iter_audio_chunks(inputs, request_id="reading", seed=seed)]
+        made = []  # one entry for each frame, including any the codec skips
+        chunks = [c.audio for c in self.runtime.iter_audio_chunks(inputs, request_id="reading", seed=seed,
+                                                                  token_observer=lambda frame: made.append(1))]
         if not chunks:
             raise RuntimeError("Breeze ended the reading without any sound")
-        return np.concatenate(chunks).astype(np.float32)
+        return np.concatenate(chunks).astype(np.float32), len(made) < frames
 
 
 if __name__ == "__main__":
