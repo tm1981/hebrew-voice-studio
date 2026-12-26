@@ -72,6 +72,10 @@ class PaceTest(unittest.TestCase):
         self.engine.synthesize("Hello", "noa", 1.5, language="en")
         self.assertEqual(self.speeds, [engines.BlueV3Engine.HEBREW_PACE, 1.5 * engines.BlueV3Engine.HEBREW_PACE, 1.5])
 
+    def test_the_pace_is_between_the_two_the_owner_tried(self):
+        """At 1.1 "maybe a bit fast"; 0.9 times that was the other speed they compared it with."""
+        self.assertTrue(0.99 < engines.BlueV3Engine.HEBREW_PACE < 1.1)
+
     def test_a_reading_has_short_silence_at_its_ends(self):
         self.assertAlmostEqual(len(self.engine.synthesize("שלום", "noa", 1.0)) / RATE, 1.2, delta=0.02)
 
@@ -95,11 +99,18 @@ class PaceTest(unittest.TestCase):
 @unittest.skipIf(engines is None, "needs the voice env")
 class OlderReadingsTest(unittest.TestCase):
     def test_a_changed_engine_does_not_replay_its_older_readings(self):
-        self.assertEqual(engines.readings_versions(["bluev3", "kokoro", "gone"], {"bluev3": engines.BlueV3Engine, "kokoro": engines.KokoroEngine}),
-                         {"bluev3": 2})
+        self.assertEqual(engines.readings_versions(["bluev3", "lightblue", "gone"], {"bluev3": engines.BlueV3Engine, "lightblue": engines.LightBlueEngine}),
+                         {"bluev3": 3})
 
     def test_other_engines_keep_theirs(self):
-        self.assertEqual(engines.readings_versions(["kokoro"], {"kokoro": engines.KokoroEngine}), {})
+        self.assertEqual(engines.readings_versions(["lightblue"], {"lightblue": engines.LightBlueEngine}), {})
+
+    def test_old_readings_of_years_are_not_played_again(self):
+        """VoXtream3 paused inside years before its version 2."""
+        info = {"sample_rate": 24000, "native_speed": True, "custom_voices": False, "builtin_voices": []}
+        with mock.patch.object(engines.RemoteEngine, "_python", lambda self: Path(sys.executable)):
+            workers = {name: engines.RemoteEngine(name, name, name, "x.py", 1, 1, info) for name in ("voxtream3", "qwen")}
+        self.assertEqual(engines.readings_versions(["voxtream3", "qwen"], workers), {"voxtream3": 2})
 
 
 if __name__ == "__main__":

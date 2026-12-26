@@ -22,7 +22,7 @@
     "speed": {"en": "Very fast: about 20× real time, on the CPU", "he": "מהיר מאוד: בערך פי 20 מזמן אמת, על המעבד"},
     "memory": {"en": "None, runs on the CPU. Closer match uses up to 4.3 GB for about 15 seconds, once per voice", "he": "ללא, רץ על המעבד. דמיון מדויק יותר משתמש בעד 4.3 GB למשך כ־15 שניות, פעם אחת לכל קול"},
     "tested": {"en": "With its own voices (noa, adam), words added or dropped in 0 of 90 short sentences and 3 of 84 long ones. With recorded voices: 1 of 90 short, 5 of 42 long, usually a doubled word. Reading faster didn't add wrong words, up to 1.4 times its own pace.", "he": "עם הקולות שלו (נועה, אדם), מילים נוספו או נשמטו ב־0 מתוך 90 משפטים קצרים וב־3 מתוך 84 ארוכים. עם קולות מוקלטים: 1 מתוך 90 קצרים, 5 מתוך 42 ארוכים, בדרך כלל מילה כפולה. קריאה מהירה יותר לא הוסיפה מילים שגויות, עד פי 1.4 מהקצב שלו."},
-    "yours": {"en": "Very good; its cloning is middling. Closer match, blind: closer to the speaker in 4 of 9 sentences and further in 2, and closer every time for one voice of three. Its own pace sounded slow, best at about 1.2×; the app now reads at that pace.", "he": "טוב מאוד; השיבוט שלו בינוני. דמיון מדויק יותר, בהאזנה עיוורת: דומה יותר לדובר ב־4 מתוך 9 משפטים ופחות ב־2, ובקול אחד מתוך שלושה דומה יותר בכל פעם. הקצב שלו נשמע איטי, הכי טוב בערך ב־1.2×; עכשיו האפליקציה קוראת בקצב הזה."}
+    "yours": {"en": "Very good; its cloning is middling. Closer match, blind: closer to the speaker in 4 of 9 sentences and further in 2, and closer every time for one voice of three. Its own pace sounded slow and 1.2× a bit fast; the app now reads recorded voices at about 1.15×.", "he": "טוב מאוד; השיבוט שלו בינוני. דמיון מדויק יותר, בהאזנה עיוורת: דומה יותר לדובר ב־4 מתוך 9 משפטים ופחות ב־2, ובקול אחד מתוך שלושה דומה יותר בכל פעם. הקצב שלו נשמע איטי ו־1.2× קצת מהיר; עכשיו האפליקציה קוראת קולות מוקלטים בערך ב־1.15×."}
   },
   "kokoro": {
     "hebrew": {"en": "Good", "he": "טובה"},
@@ -30,15 +30,7 @@
     "clone": {"en": "No", "he": "לא"},
     "speed": {"en": "Fast, on the CPU", "he": "מהיר, על המעבד"},
     "memory": {"en": "None, runs on the CPU", "he": "ללא, רץ על המעבד"},
-    "yours": {"en": "Sounds good. You liked the English voice styles, alone and blended with Shaul.", "he": "נשמע טוב. אהבת את סגנונות הקול האנגליים, לבד ובשילוב עם שאול."}
-  },
-  "piper": {
-    "hebrew": {"en": "Good", "he": "טובה"},
-    "english": {"en": "Reads it, in the Hebrew voice", "he": "קורא, בקול העברי"},
-    "clone": {"en": "No: one voice, noa", "he": "לא: קול אחד, נועה"},
-    "speed": {"en": "The fastest: about 25× real time, on the CPU", "he": "הכי מהיר: בערך פי 25 מזמן אמת, על המעבד"},
-    "memory": {"en": "None, runs on the CPU", "he": "ללא, רץ על המעבד"},
-    "tested": {"en": "Trained on Hebrew made with Chatterbox, so it sounds like Chatterbox's voice, at 22 kHz. Words added or dropped in 0 of 30 short sentences and 1 of 7 long ones; a word misheard in 5 of 30.", "he": "אומן על עברית שנוצרה ב־Chatterbox, ולכן נשמע כמו הקול של Chatterbox, ב־22 kHz. מילים נוספו או נשמטו ב־0 מתוך 30 משפטים קצרים וב־1 מתוך 7 ארוכים; מילה נשמעה לא נכון ב־5 מתוך 30."}
+    "yours": {"en": "Quite good. Bella sounded exactly like Heart to you, so she was removed, and four voices that differ were added: Alice, Lewis, Onyx and Puck.", "he": "די טוב. Bella נשמעה לך בדיוק כמו Heart ולכן הוסרה, ונוספו ארבעה קולות שונים: Alice, Lewis, Onyx ו־Puck."}
   },
   "chatterbox": {
     "hebrew": {"en": "Good", "he": "טובה"},

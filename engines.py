@@ -31,7 +31,6 @@ import subprocess
 import sys
 import threading
 import time
-import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +40,7 @@ import soundfile as sf
 import torch
 
 import hebrew_phonemes
-from niqqud import diacritize_respecting_typed, strip_niqqud
+from niqqud import strip_niqqud
 
 from model_files import ensure as ensure_model
 from paths import DATA_DIR, ROOT
@@ -835,13 +834,13 @@ class BlueV3Engine:
     Pace (2026-12-26, syllables a second, 39 Hebrew sentences): noa 5.6 and cloned voices 5.2 to 5.3, which
     the owner set to 1.2-1.35x to sound normal. The bundle's voices carry a pace correction per language
     that a clone lacks, so clones get their mean (1.08 in Hebrew); and all Hebrew is read HEBREW_PACE times
-    as fast. A clone at 1.2x or 1.4x had no more wrong words (Whisper, 3 voices x 46 readings each: 9 at
+    as fast (1.1 at first, "maybe a bit fast" to the owner, who compared it with 0.9 times that). A clone at 1.2x or 1.4x had no more wrong words (Whisper, 3 voices x 46 readings each: 9 at
     1.0, 10 at 1.2, 8 at 1.4). The model also ends a sentence with 0.4 s of silence, now EDGE_SILENCE.
     The pace that suits a sentence differs by about 8% from one to the next, in the other engines too."""
 
     name = "bluev3"
-    readings_version = 2  # 2: the pace above
-    HEBREW_PACE = 1.1
+    readings_version = 3  # 2 and 3: the pace above
+    HEBREW_PACE = 1.05
     EDGE_SILENCE = 0.1  # seconds kept before and after a sentence
     label = "BlueV3"
     custom_voices = True
@@ -1002,10 +1001,12 @@ class BlueV3Engine:
 
 
 class KokoroEngine:
-    """Kokoro-82M fine-tuned on SASPEECH (one male voice), with Phonikud for niqqud and
-    phonemes. Non-commercial license (inherited from the dataset)."""
+    """Kokoro-82M fine-tuned on SASPEECH (one male voice). Non-commercial license (inherited from the
+    dataset). It came with Phonikud for the pronunciation and now has the app's models, which write the
+    same sounds: on MILIM-Bench (1,653 sentences) Phonikud reads 43% right, RenikudPlus 72%, KolAI 73%."""
 
     name = "kokoro"
+    readings_version = 2  # 2: RenikudPlus or KolAI instead of Phonikud
     label = "Kokoro"
     custom_voices = False
     uses_niqqud = True
@@ -1015,22 +1016,19 @@ class KokoroEngine:
     # name -> (English voice, its share; the rest is Shaul). Needs voices-english.bin
     # (voices-v1.0.bin from the kokoro-onnx releases).
     EXTRA_VOICES = {
-        "heart": ("af_heart", 1.0), "bella": ("af_bella", 1.0), "emma": ("bf_emma", 1.0), "michael": ("am_michael", 1.0),
-        "heart_shaul": ("af_heart", 0.5), "bella_shaul": ("af_bella", 0.5), "emma_shaul": ("bf_emma", 0.5),
-        "michael_shaul": ("am_michael", 0.5),
+        "heart": ("af_heart", 1.0), "emma": ("bf_emma", 1.0), "michael": ("am_michael", 1.0),
+        # The ones that sound least like those and like one another, at most 0.70 alike. af_bella isn't
+        # here: with this model she is Heart (0.85, and two readings by one voice are 0.82).
+        "alice": ("bf_alice", 1.0), "lewis": ("bm_lewis", 1.0), "onyx": ("am_onyx", 1.0), "puck": ("am_puck", 1.0),
+        "heart_shaul": ("af_heart", 0.5), "emma_shaul": ("bf_emma", 0.5), "michael_shaul": ("am_michael", 0.5),
     }
 
     def __init__(self):
         import onnxruntime as rt
         from kokoro_onnx import Kokoro
-        from phonikud import phonemize
-        from phonikud_onnx import Phonikud
 
         print("Loading Kokoro (CPU)...")
         ensure_model("kokoro-hebrew", "kokoro-hebrew/kokoro.onnx")
-        ensure_model("phonikud", "kokoro-hebrew/phonikud-1.0.int8.onnx")
-        self._phonemize = phonemize
-        self.phonikud = Phonikud(str(self.model_dir / "phonikud-1.0.int8.onnx"))
         # Explicit CPU session: kokoro-onnx otherwise tries every provider onnxruntime-gpu
         # lists, and TensorRT/cuDNN DLLs aren't installed here.
         session = rt.InferenceSession(str(self.model_dir / "kokoro.onnx"), providers=["CPUExecutionProvider"])
@@ -1062,27 +1060,40 @@ class KokoroEngine:
     def remove_voice(self, name: str) -> None:
         pass
 
-    def _pointed(self, text: str) -> str:
-        return diacritize_respecting_typed(text, self.phonikud.add_diacritics)
+    @staticmethod
+    def _phonemizer(phonemes=hebrew_phonemes.DEFAULT):
+        return hebrew_phonemes.load(phonemes, niqqud="use")  # typed niqqud decides a word's reading
 
-    def diacritize(self, text: str) -> str:
-        return self._pointed(text).replace("|", "")  # '|' marks prefixes for the G2P
+    def diacritize(self, text: str, phonemes=hebrew_phonemes.DEFAULT) -> str:
+        return self._phonemizer(phonemes).vocalize(text)
 
-    def _phonemes(self, text: str) -> str:
-        """Hebrew through Phonikud; English runs through espeak (en-us), which kokoro-onnx ships.
-        Phonikud passes Latin letters through raw, so Kokoro mumbled English and the words
-        around it (Whisper: "ב-WhatsApp אתמול" heard as "בעץ פתמול"; with espeak, right)."""
-        out, pos = [], 0
+    def _phonemes(self, text: str, g2p) -> str:
+        """English runs go through espeak (en-us), which kokoro-onnx ships: the Hebrew models pass
+        Latin letters through raw, and Kokoro mumbled English and the words around it (Whisper:
+        "ב-WhatsApp אתמול" heard as "בעץ פתמול"; with espeak, right)."""
+        def hebrew(piece: str, english: str = "") -> None:
+            piece = re.sub(r"[-־](?=.)", " ", piece)  # Kokoro has no "-": it would join two words
+            if not piece.strip():
+                return
+            if not piece.endswith(("-", "־")):
+                out.append(g2p.phonemize(piece))
+                return
+            # "ב-" is a part of the English word after it, with no stress of its own. The model sees that
+            # word, to know "ב-" for a prefix, and gives it back as it is
+            *said, prefix = g2p.phonemize(piece + english).removesuffix(english).rstrip("-־ ").split(" ")
+            out.extend(said)
+            joined.append(prefix.replace("ˈ", ""))
+
+        out, joined, pos = [], [], 0
         for m in LATIN_RUN.finditer(text):
-            if text[pos : m.start()].strip():
-                out.append(self._phonemize(self._pointed(text[pos : m.start()])))
-            out.append(self.kokoro.tokenizer.phonemize(m.group(0), "en-us"))
+            hebrew(text[pos : m.start()], m.group(0))
+            out.append("".join(joined) + self.kokoro.tokenizer.phonemize(m.group(0), "en-us"))
+            joined.clear()
             pos = m.end()
-        if text[pos:].strip():
-            out.append(self._phonemize(self._pointed(text[pos:])))
-        return " ".join(out)
+        hebrew(text[pos:])
+        return " ".join(" ".join(out + joined).split())
 
-    option_specs = [rng("blend", 0, 0, 100, 5)]
+    option_specs = [PHONEMES, rng("blend", 0, 0, 100, 5)]
 
     def _style(self, voice: str, blend: int):
         """blend: percent of Shaul (the Hebrew-trained voice) mixed into the chosen voice."""
@@ -1094,100 +1105,16 @@ class KokoroEngine:
         shaul = self.kokoro.get_voice_style("he_shaul")
         return ((1 - blend / 100) * style + blend / 100 * shaul).astype(np.float32)
 
-    def synthesize(self, text, voice, speed, blend=0, **_):
+    def synthesize(self, text, voice, speed, blend=0, phonemes=hebrew_phonemes.DEFAULT, **_):
+        g2p = self._phonemizer(phonemes)
         parts = []
         with self.lock:
             style = self._style(voice, blend)
             for chunk in split_sentences(text, max_chars=300):
-                phonemes = self._phonemes(chunk)
                 samples, self.sample_rate = self.kokoro.create(
-                    phonemes, voice=style, speed=speed, is_phonemes=True
+                    self._phonemes(chunk, g2p), voice=style, speed=speed, is_phonemes=True
                 )
                 parts.append(samples)
-        return join_with_pauses(parts, self.sample_rate)
-
-
-class PiperNoaEngine:
-    """Piper "noa" (thewh1teagle/piper-he-noa, CC BY 4.0): a small VITS voice trained on 24 h of
-    Hebrew made with Chatterbox, so it sounds like Chatterbox's voice, at 22 kHz, very fast on
-    the CPU. Its ONNX file is run directly (piper-tts itself is GPL), with RenikudPlus for the
-    phonemes, which it was trained on. piper-tts 1.9's own Hebrew G2P got the stress wrong:
-    Whisper, 15 sentences x 2: a word heard wrong in 17/30 against 5/30 with RenikudPlus;
-    8 long news sentences: 4/7 wrong against 1/7 (the CNN one left out for both)."""
-
-    name = "piper"
-    label = "Piper noa"
-    custom_voices = False
-    uses_niqqud = True
-    model_dir = ROOT / "models" / "piper-he-noa"
-    option_specs = [PHONEMES, rng("variation", 0.667, 0.0, 1.0, 0.05)]  # Piper's noise_scale
-
-    def __init__(self):
-        from kokoro_onnx.tokenizer import Tokenizer
-
-        print("Loading Piper noa (CPU)...")
-        ensure_model("piper-he-noa", "piper-he-noa/he_IL-noa-medium.onnx")
-        config = json.loads((self.model_dir / "he_IL-noa-medium.onnx.json").read_text(encoding="utf-8"))
-        self.id_map = config["phoneme_id_map"]
-        self.sample_rate = config["audio"]["sample_rate"]
-        self.noise_w = config["inference"]["noise_w"]
-        self.session = ort.InferenceSession(str(self.model_dir / "he_IL-noa-medium.onnx"), providers=["CPUExecutionProvider"])
-        self.espeak = Tokenizer()  # English runs, as Kokoro does them
-        self.lock = threading.Lock()
-        self.voices = {"noa": config["speaker_id_map"]["noa"]}
-        self.builtin_voices = set(self.voices)
-        self.synthesize("שלום", "noa", 1.0)  # warm-up
-
-    def add_voice(self, name: str, audio_path: Path) -> None:
-        raise NotImplementedError("Piper noa has one fixed voice")
-
-    def remove_voice(self, name: str) -> None:
-        pass
-
-    @staticmethod
-    def _phonemizer(phonemes=hebrew_phonemes.DEFAULT):
-        return hebrew_phonemes.load(phonemes, niqqud="use")  # typed niqqud decides a word's reading
-
-    def diacritize(self, text: str, phonemes=hebrew_phonemes.DEFAULT) -> str:
-        return self._phonemizer(phonemes).vocalize(text)
-
-    def _phonemes(self, text: str, g2p) -> str:
-        """RenikudPlus passes Latin letters through as they are, so English runs go to espeak."""
-        out, pos = [], 0
-        for m in LATIN_RUN.finditer(text):
-            if text[pos : m.start()].strip():
-                out.append(g2p.phonemize(text[pos : m.start()]))
-            out.append(self.espeak.phonemize(m.group(0), "en-us"))
-            pos = m.end()
-        if text[pos:].strip():
-            out.append(g2p.phonemize(text[pos:]))
-        return " ".join(out)
-
-    def _ids(self, phonemes: str) -> list[int]:
-        """As piper's phonemes_to_ids: BOS, then each phoneme followed by PAD, then EOS."""
-        ids = self.id_map["^"] + self.id_map["_"]
-        for p in unicodedata.normalize("NFD", phonemes):
-            if p in self.id_map:
-                ids += self.id_map[p] + self.id_map["_"]
-        return ids + self.id_map["$"]
-
-    def synthesize(self, text, voice, speed, variation=0.667, phonemes=hebrew_phonemes.DEFAULT, **_):
-        # The model rounds each sound's length up to whole frames, so its length scale changes the
-        # pace only about 0.7 as much as asked (speed 0.8 read 14% slower, not 20%). Raised to the
-        # power 1.4 it lands within 2-3% (mean of 8 takes at 0.8, 0.9, 1.1 and 1.25).
-        length_scale = (1.0 / speed) ** 1.4
-        g2p = self._phonemizer(phonemes)
-        parts = []
-        with self.lock:
-            for chunk in split_sentences(text, max_chars=300):
-                ids = self._ids(self._phonemes(chunk, g2p))
-                audio = self.session.run(None, {
-                    "input": np.array([ids], dtype=np.int64),
-                    "input_lengths": np.array([len(ids)], dtype=np.int64),
-                    "scales": np.array([variation, length_scale, self.noise_w], dtype=np.float32),
-                    "sid": np.array([self.voices[voice]], dtype=np.int64),
-                })[0].squeeze()
-                parts.append(audio.astype(np.float32))
         return join_with_pauses(parts, self.sample_rate)
 
 
@@ -1248,6 +1175,7 @@ class RemoteEngine(OnDemand):
     # QwenTTS-he ends a reading by itself after about 13 s, with or without the fast decode loop.
     # All 24 readings of up to 150 characters finished; at 170 the clone stopped early on both test texts.
     MAX_CHARS = {"qwen": 120}
+    READINGS_VERSIONS = {"voxtream3": 2}  # 2: no pauses inside a year
 
     def __init__(self, name: str, label: str, env: str, script: str, port: int, startup_timeout: float, info: dict):
         """info: what the worker's /info will say, to list the engine before it loads."""
@@ -1257,6 +1185,7 @@ class RemoteEngine(OnDemand):
         self.no_hebrew = name in self.NO_HEBREW
         self.strips_niqqud = name in self.STRIPS_NIQQUD
         self.option_specs = WORKER_OPTIONS.get(name, [])
+        self.readings_version = self.READINGS_VERSIONS.get(name, 1)
         self.env, self.script, self.port = env, script, port
         self.url = f"http://127.0.0.1:{port}"
         self.startup_timeout = startup_timeout
@@ -1628,7 +1557,7 @@ def load_engines(device: str, server_port: int, zonos_url: str = ZONOS_URL) -> d
 
     engines = {}
     factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("bluev3", BlueV3Engine),
-                 ("kokoro", KokoroEngine), ("piper", PiperNoaEngine),
+                 ("kokoro", KokoroEngine),
                  *([] if MLX else [("chatterbox", lambda: ChatterboxEngine(device))])]
     if zonos_url:
         factories.append(("zonos", lambda: ZonosEngine(zonos_url)))

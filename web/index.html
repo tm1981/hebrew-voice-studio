@@ -1881,18 +1881,18 @@ api("/options").then(r => r.json()).then(d => { optionSpecs = d; renderEngineOpt
 
 // ---------- Voices: ids are "<engine>/<name>" ----------
 const voiceSel = $("voice"), engineSel = $("engine");
-const FAST_ENGINES = new Set(["lightblue", "blue25", "bluev3", "kokoro", "piper"]);
+const FAST_ENGINES = new Set(["lightblue", "blue25", "bluev3", "kokoro"]);
 // Looked up by voice id first (names can repeat across engines), then by name.
 const VOICE_LABELS = {
   he: { default: "ברירת מחדל", female: "אישה", male: "גבר", shaul: "שאול",
         "breeze/default": "קול אקראי", "breezefast/default": "קול אקראי", "drama/default": "קול אקראי",
-        "kokoro/heart_shaul": "Heart + שאול", "kokoro/bella_shaul": "Bella + שאול",
+        "kokoro/heart_shaul": "Heart + שאול",
         "kokoro/emma_shaul": "Emma + שאול", "kokoro/michael_shaul": "Michael + שאול",
         "blue25/female": "אישה (עברית)", "blue25/libri_female_1088": "Christabel", "blue25/libri_female_6147": "Liberty",
         "blue25/libri_male_6209": "Decker", "blue25/libri_male_8088": "Jason" },
   en: { default: "Default", female: "Female", male: "Male",
         "breeze/default": "Random voice", "breezefast/default": "Random voice", "drama/default": "Random voice",
-        "kokoro/heart_shaul": "Heart + Shaul", "kokoro/bella_shaul": "Bella + Shaul",
+        "kokoro/heart_shaul": "Heart + Shaul",
         "kokoro/emma_shaul": "Emma + Shaul", "kokoro/michael_shaul": "Michael + Shaul",
         "blue25/female": "Female (Hebrew)", "blue25/libri_female_1088": "Christabel", "blue25/libri_female_6147": "Liberty",
         "blue25/libri_male_6209": "Decker", "blue25/libri_male_8088": "Jason" },

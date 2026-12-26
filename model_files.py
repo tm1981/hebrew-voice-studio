@@ -33,15 +33,13 @@ SOURCES = {
                      ["checkpoints/text2latent/ckpt_step_702000.pt", "README.md"], "bluev3-torch"),
     "renikud-plus": ("hf", "notmax123/RenikudPlus@679c56ca449d41873fb8ff7711ddf7563d28198f", ["model.onnx"], "renikud-plus"),
     # The other choice of the "phonemes" setting (hebrew_phonemes.py). fp16: the int8 file is as accurate on
-    # paper, but Piper noa read worse with it.
+    # paper, but a voice tested with both read worse with it.
     "kolai-nikud": ("hf", "kolai-he/KolAI-Nikud@9002cd55d701e66c402f33cb1cb584688f35318b",
                     ["kolai-nikud-v10c-fp16.onnx"], "kolai-nikud"),
     "kokoro-hebrew": ("hf", "thewh1teagle/kokoro-hebrew-nc@07e2334fc252d7965cb8dbd503bf7565bad71228", None, "kokoro-hebrew"),
     "phonikud": ("hf", "thewh1teagle/phonikud-onnx@b806189fe1fc0085b1012b7560ffb5e8ecfd72a2", ["phonikud-1.0.int8.onnx"], "kokoro-hebrew"),
     "kokoro-english-voices": ("url", "https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
                                      "model-files-v1.0/voices-v1.0.bin", None, "kokoro-hebrew/voices-english.bin"),
-    "piper-he-noa": ("hf", "thewh1teagle/piper-he-noa@23f8e06909e9a1e562a50f99df63e3785451379a",
-                     ["he_IL-noa-medium.onnx", "he_IL-noa-medium.onnx.json", "README.md"], "piper-he-noa"),
     "dicta": ("url", "https://github.com/thewh1teagle/dicta-onnx/releases/download/"
                      "model-files-v1.0/dicta-1.0.int8.onnx", None, "dicta-1.0.int8.onnx"),
 }

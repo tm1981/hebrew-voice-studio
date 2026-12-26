@@ -54,7 +54,7 @@ class HebrewPhonemesTest(unittest.TestCase):
 
     @unittest.skipIf(engines is None, "needs the voice env")
     def test_niqqud_preview_follows_the_choice(self):
-        for cls in (engines.LightBlueEngine, engines.BlueTTS25Engine, engines.PiperNoaEngine):
+        for cls in (engines.LightBlueEngine, engines.BlueTTS25Engine, engines.KokoroEngine):
             engine = cls.__new__(cls)  # without loading its voice model
             self.assertEqual(engine.diacritize("שלום"), "renikud-plus:שלום")
             self.assertEqual(engine.diacritize("שלום", phonemes="kolai"), "kolai-nikud:שלום")

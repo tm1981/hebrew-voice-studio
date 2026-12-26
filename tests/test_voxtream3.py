@@ -52,6 +52,43 @@ class Voxtream3Test(unittest.TestCase):
         self.assertEqual(reader.phonemize("hodaʔˈa bˈe-WhatsApp ʔetmˈol"), "hodaʔˈa be-WhatsApp ʔetmˈol")
         self.assertEqual(reader.phonemize("tˈel-ʔavˈiv"), "tˈel-ʔavˈiv")
 
+    def test_the_words_of_a_year_become_one(self):
+        for year in ("אלפיים עשרים ושבע", "באלפיים ועשר", "אלפיים ותשעה עשר", "מאלפיים ותשע עשרה",
+                     "אלף תשע מאות ארבעים ושמונה", "אלף תשע מאות וחמישים", "ואלף ארבע מאות תשעים ושתיים"):
+            self.assertEqual(worker.join_years(f"לפני {year}, או אחרי."), f"לפני {year.replace(' ', '-')}, או אחרי.")
+
+    def test_two_years(self):
+        self.assertEqual(worker.join_years("בין אלפיים ותשע עשרה עד אלפיים עשרים ושלוש"),
+                         "בין אלפיים-ותשע-עשרה עד אלפיים-עשרים-ושלוש")
+
+    def test_other_numbers_are_left_alone(self):
+        for text in ("אלפיים שלוש מאות וארבעים חברים", "שנים עשר אלף ארבע מאות שישים ושבע תינוקות",
+                     "עשרים ושבעה אלף ושלוש מאות", "אלפיים איש", "אחת שתיים שלוש", "אלף שקלים",
+                     "מיליון שמונה מאות וחמישים אלף", "אלפיים, עשרים ושבע", "אלפיים ושבעים אלף"):
+            self.assertEqual(worker.join_years(text), text)
+
+    def test_a_joined_year_keeps_its_last_stress(self):
+        """The model reads the words apart (joined, KolAI drops a vowel), and only the sounds are joined."""
+        given = []
+        model = types.SimpleNamespace(
+            phonemize=lambda text: given.append(text) or " ".join("ˈ" + word for word in text.split()))
+        with mock.patch.object(worker.hebrew_phonemes, "load", lambda name: model):
+            reader = worker.HebrewReader("renikud")
+        self.assertEqual(reader.phonemize("גרנו בתל-אביב באלפיים-עשרים-ושבע, ליד הים."),
+                         "ˈגרנו ˈבתל-אביב באלפיים-עשרים-ˈושבע, ˈליד ˈהים.")
+        self.assertEqual(given, ["גרנו בתל-אביב באלפיים עשרים ושבע, ליד הים."])
+
+    def test_a_year_reaches_the_model_as_one_word(self):
+        b = worker.Voxtream3Backend()
+        b.voices, b.prompts = {"v": "v.wav"}, {("v", True): object()}
+        b._use_phonemes = lambda name: None
+        given = []
+        b.generator = types.SimpleNamespace(
+            generate_stream=lambda text, **_: given.append(text) or iter([(np.ones(RATE, np.float32), 0.0)]),
+            config=types.SimpleNamespace(max_audio_length_ms=0))
+        b.synthesize("לפני אלפיים עשרים ושבע.", "v", 1.0)
+        self.assertEqual(given, ["לפני אלפיים-עשרים-ושבע."])
+
     def test_each_voice_is_prepared_once_per_clean_setting(self):
         b = worker.Voxtream3Backend()
         b.voices = {"v": "v.wav"}

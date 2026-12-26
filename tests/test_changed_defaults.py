@@ -23,8 +23,8 @@ class ChangedDefaultsTest(unittest.TestCase):
     def setUp(self):
         with mock.patch.object(torch.cuda, "is_available", lambda: True):
             self.bluev3 = engines.bluev3_options()
-        self.piper = engines.PiperNoaEngine.option_specs
-        self.kokoro = engines.KokoroEngine.option_specs
+        self.qwen = engines.WORKER_OPTIONS["qwen"]
+        self.omnivoice = engines.WORKER_OPTIONS["omnivoice"]  # has neither setting
 
     def used(self, specs, given):
         """What the engine reads with when a request gives these settings."""
@@ -33,20 +33,20 @@ class ChangedDefaultsTest(unittest.TestCase):
     def test_a_request_that_chooses_nothing(self):
         bluev3 = self.used(self.bluev3, {})
         self.assertEqual((bluev3["phonemes"], bluev3["match"]), ("kolai", True))
-        self.assertEqual(self.used(self.piper, {})["phonemes"], "kolai")
-        self.assertEqual(self.used(self.kokoro, {}), {"blend": 0})
+        self.assertEqual(self.used(self.qwen, {})["phonemes"], "kolai")
+        self.assertNotIn("phonemes", self.used(self.omnivoice, {}))
 
     def test_a_request_that_chooses(self):
         bluev3 = self.used(self.bluev3, {"phonemes": "renikud", "match": False})
         self.assertEqual((bluev3["phonemes"], bluev3["match"]), ("renikud", False))
-        self.assertEqual(self.used(self.piper, RENIKUD)["phonemes"], "renikud")
+        self.assertEqual(self.used(self.qwen, RENIKUD)["phonemes"], "renikud")
 
     def test_null_means_not_chosen(self):
-        self.assertEqual(self.used(self.piper, {"phonemes": None})["phonemes"], "kolai")
+        self.assertEqual(self.used(self.qwen, {"phonemes": None})["phonemes"], "kolai")
 
     def test_the_page_starts_on_kolai_in_bluev3_only(self):
         self.assertEqual({s["key"]: s["default"] for s in self.bluev3}["phonemes"], "kolai")
-        self.assertEqual({s["key"]: s["default"] for s in self.piper}["phonemes"], "renikud")
+        self.assertEqual({s["key"]: s["default"] for s in self.qwen}["phonemes"], "renikud")
 
     def test_no_match_without_an_nvidia_gpu(self):
         with mock.patch.object(torch.cuda, "is_available", lambda: False):
@@ -60,9 +60,9 @@ class ChangedDefaultsTest(unittest.TestCase):
 
     def test_older_readings_are_still_found(self):
         """Their settings, and so their cache keys, don't mention the two."""
-        self.assertEqual(engines.options_to_save({"piper": RENIKUD}, {"piper": self.piper}), {})
+        self.assertEqual(engines.options_to_save({"qwen": RENIKUD}, {"qwen": self.qwen}), {})
         self.assertEqual(engines.options_to_save({"bluev3": {**RENIKUD, "match": False}}, {"bluev3": self.bluev3}), {})
-        self.assertEqual(engines.options_to_save({}, {"kokoro": self.kokoro}), {})
+        self.assertEqual(engines.options_to_save({}, {"omnivoice": self.omnivoice}), {})
 
     def test_the_same_reading_is_saved_the_same_way(self):
         specs = {"bluev3": self.bluev3}
@@ -76,8 +76,8 @@ class ChangedDefaultsTest(unittest.TestCase):
             self.assertEqual((used["phonemes"], used["match"]), (phonemes, match), saved)
 
     def test_other_settings_pass_through(self):
-        self.assertEqual(engines.options_to_save({"qwen": {"seed": 7}}, {"kokoro": self.kokoro}), {"qwen": {"seed": 7}})
-        self.assertEqual(engines.saved_options({"qwen": {"seed": 7}}, {"kokoro": self.kokoro}), {"qwen": {"seed": 7}})
+        self.assertEqual(engines.options_to_save({"qwen": {"seed": 7}}, {"omnivoice": self.omnivoice}), {"qwen": {"seed": 7}})
+        self.assertEqual(engines.saved_options({"qwen": {"seed": 7}}, {"omnivoice": self.omnivoice}), {"qwen": {"seed": 7}})
 
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@ sentences, the earlier version in 5.
 Readings were sped up by 15% before; that alone cost 0.1 of naturalness, and the pace is now left as
 it comes (about 10 letters a second). The library can be given a speaking rate, but follows it
 loosely and misreads more.
+
+A year is given to it as one word (join_years), because it paused between the words of one.
 """
 import functools
 import os
@@ -60,6 +62,15 @@ CLEAN_SECONDS = 40   # of a recording that are cleaned, to have a pause to cut a
 TEMPERATURE = 0.7
 MIN_PACE, MIN_LETTERS = 4.5, 12  # letters per second: no good reading is slower
 
+# The words of a year, as the app writes them out: "אלפיים עשרים ושבע", "אלף תשע מאות וחמישים". Not other
+# numbers ("אלפיים שלוש מאות"): joining those gave no fewer pauses, and they were heard wrong more often.
+_ONES = "אחת|אחד|שתיים|שניים|שלושה?|ארבעה?|חמש|חמישה|שש|שישה|שבעה?|שמונה|תשעה?"
+_TEENS = f"(?:{_ONES}|שתים|שנים)[ -]עשרה?|עשרה?"
+_TENS = "עשרים|שלושים|ארבעים|חמישים|שישים|שבעים|שמונים|תשעים"
+_MORE = "אחת אחד שתיים שניים שלוש שלושה ארבע ארבעה חמש חמישה שש שישה שבע שבעה שמונה תשע תשעה עשר עשרה מאה מאות מאתיים"
+_AFTER_NUMBER = "".join(f"(?<!{word} )" for word in f"{_MORE} מיליון {_TENS.replace('|', ' ')}".split())  # "שנים עשר אלף ..."
+YEAR = re.compile(rf"(?<![א-ת]){_AFTER_NUMBER}[ובלמהשכ]{{0,3}}(?:אלפיים|אלף[ -](?:מאה|מאתיים|(?:{_ONES})[ -]מאות))"
+                  rf"[ -](?:(?:{_TENS})[ -]ו(?:{_ONES})|ו(?:{_TEENS}|{_TENS}|{_ONES}))(?![א-ת]|[ -](?:אלף|מאות)(?![א-ת]))")
 PREFIX_STRESS = re.compile(r"(?:(?<=\s)|^)([^\s-]{1,4})-(?=[A-Za-z])")  # "ב-" in "ב-WhatsApp"
 ARABIC_RUN = re.compile(r"[ء-ي][ء-ٰٟ\s،؛؟.,!?:\-]*")
 
@@ -97,6 +108,12 @@ def end_on_pause(audio: np.ndarray, rate: int) -> np.ndarray:
     return np.concatenate([audio, np.zeros(int(rate * 0.3), dtype=audio.dtype)])
 
 
+def join_years(text: str) -> str:
+    """Written as separate words, a year was read with a pause between them in 29 of 48 readings (and
+    "אלפיים ועשרים ושבע" for 2027); as one word in 3 of 48."""
+    return YEAR.sub(lambda m: m.group().replace(" ", "-"), text)
+
+
 class HebrewReader:
     """One of the app's pronunciation models, as the library's Hebrew front end calls its own."""
 
@@ -104,8 +121,15 @@ class HebrewReader:
         self.name, self.g2p = name, hebrew_phonemes.load(name)
 
     def phonemize(self, text: str) -> str:
+        apart = YEAR.sub(lambda m: m.group().replace("-", " "), text)
+        words = self.g2p.phonemize(apart).split()
+        if apart != text and len(words) == len(apart.split()):  # the years of join_years: one word, one stress
+            words, each = [], iter(words)
+            for word in text.split():
+                *first, last = [next(each) for _ in YEAR.sub(lambda m: m.group().replace("-", " "), word).split()]
+                words.append("-".join([part.replace("ˈ", "") for part in first] + [last]))
         # a prefix written onto an English word isn't a word of its own: no stress on it
-        return PREFIX_STRESS.sub(lambda m: m.group().replace("ˈ", ""), self.g2p.phonemize(text))
+        return PREFIX_STRESS.sub(lambda m: m.group().replace("ˈ", ""), " ".join(words))
 
 
 def pin_downloads() -> None:
@@ -184,7 +208,7 @@ class Voxtream3Backend:
 
     def synthesize(self, text: str, voice: str, speed: float, clean=True, seed=None,
                    phonemes=hebrew_phonemes.DEFAULT, **_):
-        pieces = by_language(text)
+        pieces = by_language(join_years(text))
         if not pieces:
             return np.zeros(int(0.1 * self.sample_rate), dtype=np.float32)
         key = (voice, bool(clean))
