@@ -16,7 +16,7 @@ a cloud service.
 |---|---|---|---|---|
 | **LightBlue** (BlueTTS v2) | CPU, in the server | adam, daniel, lily, noa | yes (rough: tone only) | Very fast; the default. Reads English inside Hebrew text. |
 | **Blue 2.5** (BlueTTS v2.5) | CPU, in the server | Female (Hebrew), Christabel, Liberty, Decker, Jason | yes (voice likeness on par with LightBlue) | Newer model by LightBlue's author (more training, 7 languages in its mix); about half LightBlue's speed. |
-| **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself; niqqud you type is ignored. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. The app reads Hebrew a little faster than the model's own pace, which sounded slow, and shortens the silence after each sentence. Reads "250 ₪" digit by digit (write "250 שקלים"). |
+| **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself. Niqqud you type sets a word's vowels, and the stress mark its stress. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. The app reads Hebrew a little faster than the model's own pace, which sounded slow, and shortens the silence after each sentence. |
 | **Kokoro** Hebrew | CPU, in the server | shaul, plus alice, emma, heart, lewis, michael, onyx, puck, and heart, emma and michael blended with Shaul | no | Fast and clear. Non-commercial license. |
 | **Chatterbox** Multilingual | GPU, in the server | default | yes | Expression and voice-adherence controls. About 4x real time, about 4 GB. Also reads Arabic. |
 | **OmniVoice** | GPU, worker process (env `omnivoice`) | female, male | yes (good) | Started and stopped by the server. |
@@ -453,7 +453,9 @@ folder; the server starts minimized when you sign in). `remove_autostart.bat` un
   prices ("49.90 ₪"), phone numbers (digit by digit), fractions ("3/4"), year ranges
   ("1990-2000") and common abbreviations are read as words, in English when the words around
   a number are English ("I am 10 years old", "on 12/03/2025"). Niqqud you type is respected
-  word by word.
+  word by word. Niqqud doesn't say which syllable is stressed: in BlueV3, LightBlue, Blue 2.5 and
+  Kokoro, put the cursor after the first letter of the stressed syllable and press **Stress mark**
+  (it adds U+05AB: הַסַפָּ֫ר is read hasapár).
 - **Sentences** (button on the player): replay, re-read or edit one sentence; the full file is
   rebuilt.
 - **Library:** every reading, kept across restarts, with search and download (WAV, MP3, FLAC, Opus).

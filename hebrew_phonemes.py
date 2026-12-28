@@ -22,6 +22,16 @@ _loaded: dict = {}
 _lock = threading.Lock()
 
 
+def _read_stress_mark(g2p) -> None:
+    """U+05AB on a letter sets its word's stress: BlueV3's own addition to the pronunciation model. It is
+    made to a shared copy, so it is made here, for every engine that reads niqqud, and not on BlueV3's first use."""
+    try:
+        from blue_onnx.siteflow import reads_points
+    except ImportError:  # the GPU workers' envs, or a blue-onnx older than requirements/ asks for
+        return
+    reads_points(g2p)
+
+
 def load(name: str, **settings):
     """The model as a renikud_onnx.G2P, downloaded and loaded on first use, then shared by the engines
     in this process. settings: G2P's own, such as niqqud="use"."""
@@ -31,5 +41,8 @@ def load(name: str, **settings):
             path = ensure(*FILES[name])
             from renikud_onnx import G2P
 
-            _loaded[key] = G2P(str(path), **settings)
+            g2p = G2P(str(path), **settings)
+            if settings.get("niqqud") == "use":
+                _read_stress_mark(g2p)
+            _loaded[key] = g2p
         return _loaded[key]

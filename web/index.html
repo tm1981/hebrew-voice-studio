@@ -417,6 +417,7 @@
             <button type="button" id="viewRead" aria-pressed="false" data-i18n="tab.read" hidden></button>
           </div>
           <span class="spacer"></span>
+          <button type="button" class="btn ghost" id="stressMark" data-i18n="stressMark" data-i18n-title="stressMarkHint" hidden></button>
           <button type="button" class="btn ghost" id="compare" aria-expanded="false" aria-controls="compareBox"><svg><use href="#i-compare"/></svg><span data-i18n="compare"></span></button>
         </div>
         <div class="panel compare-box" id="compareBox" hidden>
@@ -763,6 +764,7 @@ const STR = {
     markWords: "Mark each word exactly (Whisper)",
     markWordsHint: "Times every word with Whisper after its sentence is read, about 0.1 s a sentence, with the speech-to-text model in memory. Off: the sentence is marked exactly and the word is estimated.",
     placeholder: "Type or paste Hebrew text here",
+    stressMark: "Stress mark", stressMarkHint: "Marks where the stress falls: put the cursor right after the first letter of the stressed syllable, then click. Click again to remove it.",
     hint: "[pause 2] adds a 2-second pause. Turn on Dialogue for lines like “Noa: hello”.",
     preset: "Preset", presetNone: "No preset", savePreset: "Save current settings as a preset", deletePreset: "Delete this preset",
     presetPrompt: "Name for these settings, e.g. News or Audiobook", presetLoaded: "Loaded the preset “{name}”.",
@@ -979,6 +981,7 @@ const STR = {
     markWords: "סימון מדויק של כל מילה (Whisper)",
     markWordsHint: "מתזמן כל מילה עם Whisper אחרי שהמשפט שלה מוקרא, כ-0.1 שנייה למשפט, ומודל התמלול נשאר בזיכרון. כבוי: המשפט מסומן בדיוק והמילה בהערכה.",
     placeholder: "כתבו או הדביקו כאן טקסט בעברית",
+    stressMark: "סימון הטעמה", stressMarkHint: "מסמן איפה ההטעמה במילה: שימו את הסמן מיד אחרי האות הראשונה של ההברה המוטעמת ולחצו. לחיצה נוספת מסירה.",
     hint: "[הפסקה 2] מוסיף הפסקה של שתי שניות. הפעילו דיאלוג לשורות כמו \"נועה: שלום\".",
     preset: "הגדרות שמורות", presetNone: "ללא", savePreset: "שמירת ההגדרות הנוכחיות", deletePreset: "מחיקת ההגדרות השמורות",
     presetPrompt: "שם להגדרות האלה, למשל: חדשות או ספר שמע", presetLoaded: "ההגדרות \"{name}\" נטענו.",
@@ -1778,6 +1781,20 @@ function updateCount() {
   $("count").textContent = `${textEl.value.length.toLocaleString("en")} / ${MAX_READ.toLocaleString("en")}`;
   $("count").classList.toggle("over", textEl.value.length > MAX_READ);
 }
+// The stress mark (U+05AB) goes on the letter before the cursor, after its other niqqud.
+const STRESS_MARK = "\u05ab", HEBREW_POINT = /[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7]/;
+$("stressMark").addEventListener("mousedown", e => e.preventDefault());  // the text keeps its cursor
+$("stressMark").addEventListener("click", () => {
+  const text = textEl.value;
+  let start = textEl.selectionEnd, end = start;
+  while (HEBREW_POINT.test(text[end] || "")) end++;
+  while (start && HEBREW_POINT.test(text[start - 1])) start--;
+  textEl.focus();
+  if (!/[א-ת]/.test(text[start - 1] || "")) return;
+  const at = text.slice(start, end).indexOf(STRESS_MARK);
+  textEl.setSelectionRange(at < 0 ? end : start + at, at < 0 ? end : start + at + 1);
+  document.execCommand(at < 0 ? "insertText" : "delete", false, STRESS_MARK);  // keeps Ctrl+Z working
+});
 textEl.addEventListener("input", () => { updateCount(); updateArabicHint(); storage.set("kol-draft", textEl.value); });
 
 // Sliders
@@ -1972,6 +1989,7 @@ $("engineInfoBtn").addEventListener("click", e => {
 api("/engines/info").then(r => r.json()).then(d => { engineInfo = d; renderEngineInfo(); }).catch(() => {});
 
 function updateArabicHint() {
+  $("stressMark").hidden = !selectedVoice().reads_stress || textEl.hidden;
   $("arabicHint").hidden = selectedVoice().engine === "chatterbox" || !/[ء-ي]/.test(textEl.value);
 }
 
@@ -2231,7 +2249,7 @@ async function showNiqqud(on) {
   $("viewRead").setAttribute("aria-pressed", false);
   $("readalong").hidden = true;
   textEl.hidden = on;
-  niqqudEl.hidden = !on;
+  niqqudEl.hidden = !on; updateArabicHint();
   if (!on) { textEl.focus(); return; }
   const text = textEl.value.trim();
   if (!text) { niqqudEl.textContent = t("noText"); return; }

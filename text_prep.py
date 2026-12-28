@@ -278,7 +278,7 @@ _LATIN_WORD_AFTER = re.compile(r"^[^A-Za-zא-ת.!?\n]*([A-Za-z][A-Za-z'’]*)")
 _HEBREW_NEAR = re.compile(rf"[{HEBREW}]")
 
 
-def _expand_acronym(m: re.Match) -> str:
+def _expand_acronym(m: re.Match, spell: bool = True) -> str:
     prefix, letters = m.group(1) or "", m.group(2).replace(".", "")
     text = m.string
     if len(letters) < 2 or letters in _SHOUTED or _ROMAN.match(letters):
@@ -293,7 +293,7 @@ def _expand_acronym(m: re.Match) -> str:
             return m.group(0)  # no Hebrew around it
     if letters in ACRONYM_WORDS:
         return prefix + ACRONYM_WORDS[letters]
-    if len(letters) > 5:
+    if len(letters) > 5 or not spell:
         return m.group(0)
     return prefix + "-".join(LETTER_NAMES[c] for c in letters)
 
@@ -564,9 +564,9 @@ def _expand_english(m: re.Match) -> str:
     return words + " percent" if percent else words
 
 
-def normalize(text: str) -> str:
+def normalize(text: str, spell_latin: bool = True) -> str:
     """Abbreviations, currency, dates and numbers into words: English or Arabic words for a
-    number in those languages, Hebrew for the rest."""
+    number in those languages, Hebrew for the rest. spell_latin: "CNN" as its letters' Hebrew names."""
     for pattern, reading in _ABBREVIATION_PATTERNS:
         text = pattern.sub(lambda m, r=reading: m.group(1) + r, text)
     text = _LIST_ITEM.sub(_expand_list_item, text)
@@ -577,7 +577,7 @@ def normalize(text: str) -> str:
     text = _ARABIC_DATE.sub(_expand_arabic_date, text)
     text = _ARABIC_NUMBER.sub(_expand_arabic_number, text)
     text = _HEBREW_UNIT.sub(_expand_hebrew_unit, text)
-    text = _ACRONYM.sub(_expand_acronym, text)
+    text = _ACRONYM.sub(lambda m: _expand_acronym(m, spell_latin), text)
     text = _GLUED_NUMBER.sub(_split_glued_number, text)
     text = _ENGLISH_DATE.sub(_expand_english_date, text)
     text = _ENGLISH_PAIR.sub(_expand_english_pair, text)
@@ -590,7 +590,17 @@ def normalize(text: str) -> str:
     return num2words.normalize_numbers(text)
 
 
-def prepare(text: str, dictionary: Dictionary, normalize_text: bool = True) -> str:
+def prepare(text: str, dictionary: Dictionary, normalize_text: bool = True, spell_latin: bool = True) -> str:
     """The dictionary first, so a user's entry beats the built-in abbreviations."""
     text = dictionary.apply(text)
-    return normalize(text) if normalize_text else text
+    return normalize(text, spell_latin) if normalize_text else text
+
+
+STRESS_MARK = "\u05ab"  # on the first letter of the stressed syllable ("ole", as Phonikud and BlueV3 write it)
+
+
+def prepare_for(engine, text: str, dictionary: Dictionary, normalize_text: bool = True) -> str:
+    """The text as this engine reads it best: engines say what they take with reads_stress (the stress
+    mark; it is noise to the others) and reads_latin_letters ("CNN" as it is written)."""
+    text = prepare(text, dictionary, normalize_text, not getattr(engine, "reads_latin_letters", False))
+    return text if getattr(engine, "reads_stress", False) else text.replace(STRESS_MARK, "")

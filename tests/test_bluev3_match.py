@@ -126,7 +126,7 @@ class EngineTest(unittest.TestCase):
             self.made.append(path)
             return {"style_ttl": f"closer {len(self.made)}"}
 
-        for patch in (mock.patch.object(engines.hebrew_phonemes, "load", lambda name: name),
+        for patch in (mock.patch.object(engines.hebrew_phonemes, "load", lambda name, **_: name),
                       mock.patch.object(match, "closer_style", closer_style),
                       mock.patch.object(engines.OnDemand, "before_load", None)):
             patch.start()

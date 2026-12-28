@@ -62,7 +62,7 @@ class PaceTest(unittest.TestCase):
             return sound((0.2, 0), (1, 0.5), (0.5, 0))[None], None
 
         e.tts = mock.Mock(side_effect=tts)
-        patch = mock.patch.object(engines.hebrew_phonemes, "load", lambda name: name)
+        patch = mock.patch.object(engines.hebrew_phonemes, "load", lambda name, **_: name)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -100,7 +100,7 @@ class PaceTest(unittest.TestCase):
 class OlderReadingsTest(unittest.TestCase):
     def test_a_changed_engine_does_not_replay_its_older_readings(self):
         self.assertEqual(engines.readings_versions(["bluev3", "lightblue", "gone"], {"bluev3": engines.BlueV3Engine, "lightblue": engines.LightBlueEngine}),
-                         {"bluev3": 4})
+                         {"bluev3": 6})
 
     def test_other_engines_keep_theirs(self):
         self.assertEqual(engines.readings_versions(["lightblue"], {"lightblue": engines.LightBlueEngine}), {})

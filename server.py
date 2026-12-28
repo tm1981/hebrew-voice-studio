@@ -139,7 +139,7 @@ from engines import check_recording
 from library import SENTENCE_GAP, Library, MemoryCache, cache_key, to_rate
 from script import LINE_PAUSE, detect_speakers, line_pieces, parse, word_map
 from stt import BUILTIN_MODELS, DEFAULT_MODEL as DEFAULT_STT_MODEL, SpeechToText, decode_audio
-from text_prep import Dictionary, prepare
+from text_prep import Dictionary, prepare, prepare_for
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--host", default="127.0.0.1")
@@ -459,10 +459,10 @@ def plan(req: TTSRequest) -> list[tuple]:
         if seg[0] == "pause":
             items.append(seg)
             continue
-        resolve_voice(seg[1])  # 400 now for an unknown voice, not halfway through
+        engine, _ = resolve_voice(seg[1])  # 400 now for an unknown voice, not halfway through
         if items and items[-1][0] == "speech":  # the next speaker: a new line
             items.append(("pause", round(req.sentence_pause + LINE_PAUSE, 2)))
-        for piece, extra in line_pieces(prepare(seg[2], dictionary, req.normalize)):
+        for piece, extra in line_pieces(prepare_for(engine, seg[2], dictionary, req.normalize)):
             items += [("speech", seg[1], s) for s in split_sentences(piece)]
             if extra:
                 items.append(("pause", round(req.sentence_pause + extra, 2)))
@@ -525,7 +525,7 @@ def readalong(req: TTSRequest, items: list[tuple]) -> list[list]:
     for seg in parse(req.text, req.voice, req.dialogue, req.speakers):
         if seg[0] == "pause":
             continue
-        spoken = prepare(seg[2], dictionary, req.normalize).split()
+        spoken = prepare_for(resolve_voice(seg[1])[0], seg[2], dictionary, req.normalize).split()
         owners = []  # spoken word n -> (item index, word index in that sentence)
         while len(owners) < len(spoken) and taken < len(speech):
             k = speech[taken]
@@ -590,6 +590,7 @@ def list_voices():
             "one_language": getattr(e, "one_language", False),  # Hebrew or English, not both in a sentence
             "english_only": getattr(e, "english_only", False),  # Hebrew in the text is accented and less exact
             "no_hebrew": getattr(e, "no_hebrew", False),  # Hebrew in the text comes out as nonsense
+            "reads_stress": getattr(e, "reads_stress", False),  # U+05AB on a letter sets the word's stress
         }
         for e in engines.values()
         for name in e.voices
@@ -728,7 +729,7 @@ def diacritize(req: DiacritizeRequest):
     engine = engines.get(req.engine)
     if engine is None:
         raise HTTPException(400, f"Unknown engine '{req.engine}'")
-    text = prepare(req.text, dictionary, req.normalize)
+    text = prepare_for(engine, req.text, dictionary, req.normalize)
     specs = getattr(engine, "option_specs", [])
     options = clean_options(specs, with_defaults(specs, req.options.get(engine.name, {})))
     chosen = {"phonemes": options["phonemes"]} if engine.uses_niqqud and "phonemes" in options else {}
@@ -978,7 +979,7 @@ def library_regenerate(item_id: str, index: int, edit: SentenceEdit):
     item = meta["items"][index]
     saved = meta["settings"]
     req = TTSRequest(text="x", **{**saved, "options": saved_options(saved.get("options", {}), option_specs(item["voice"]))})
-    text = prepare(edit.text, dictionary, req.normalize) if edit.text else item["text"]
+    text = prepare_for(resolve_voice(item["voice"])[0], edit.text, dictionary, req.normalize) if edit.text else item["text"]
     audio, rate = speak_item(("speech", item["voice"], text), req)
     meta = library.replace_sentence(item_id, index, text, audio, rate)
     return library_get(meta["id"])

@@ -538,6 +538,7 @@ class ChatterboxEngine(OnDemand):
 
 
 class LightBlueEngine:
+    reads_stress = True  # U+05AB; Blue 2.5 too
     name = "lightblue"
     label = "LightBlue"
     custom_voices = True
@@ -825,12 +826,13 @@ class BlueV3Engine:
     normaliser (numbers, dates, currency, Latin words), RenikudPlus for Hebrew and polyg2p for the
     other languages, and a reference encoder, so a recording becomes a voice without PyTorch.
 
-    It runs on the pip package blue_onnx 3.1.0, not on vendor/BlueTTS like LightBlue and Blue 2.5:
+    It runs on the pip package blue_onnx (3.1.0 and the text rules of 2026-12-20, pinned by commit in
+    requirements/: stress marks, and abbreviations read better), not on vendor/BlueTTS like LightBlue and Blue 2.5:
     their code is older and reads neither the release's language tags nor its G2P.
 
     Measured on an M5 Pro, 12 Hebrew sentences, Whisper word check: about 21x real time; 10 of 12
     word for word with noa, 11 of 12 with adam and with a recorded voice (LightBlue noa 10, Blue 2.5 12).
-    Known slip of the normaliser: "250 ₪" is read digit by digit ("250 שקלים" is fine).
+    Prices ("250 ₪") reach it as words.
 
     Pace (2026-12-26, syllables a second, 39 Hebrew sentences): noa 5.6 and cloned voices 5.2 to 5.3, which
     the owner set to 1.2-1.35x to sound normal. The bundle's voices carry a pace correction per language
@@ -843,13 +845,17 @@ class BlueV3Engine:
     The pace that suits a sentence differs by about 8% from one to the next, in the other engines too."""
 
     name = "bluev3"
-    readings_version = 4  # 2 and 3: the pace above; 4: pace, and no plain reading kept for one with a match
+    # 2 and 3: the pace above; 4: pace, and no plain reading kept for one with a match; 5: typed niqqud is
+    # read; 6: the stress mark, and the package's newer text rules
+    readings_version = 6
     HEBREW_PACE = 1.1
     EDGE_SILENCE = 0.1  # seconds kept before and after a sentence
     label = "BlueV3"
     custom_voices = True
-    uses_niqqud = False
-    strips_niqqud = True  # RenikudPlus reads unpointed text: the runtime removes typed niqqud
+    uses_niqqud = True
+    reads_stress = True
+    reads_latin_letters = True  # as Hebrew letter names ("סי-אן-אן") Whisper heard 4 of 12 right, as written 12 of 12
+    LATIN_AFTER_PREFIX = re.compile(r"(?<![א-ת\u0591-\u05c7])([והבלמשכ]{1,3})[-־](?=[A-Za-z])")
     onnx_dir = ROOT / "models" / "bluev3" / "onnx"
     voices_dir = ROOT / "models" / "bluev3" / "voices"
     MATCH_RETRY_SECONDS = 300
@@ -917,9 +923,9 @@ class BlueV3Engine:
         """Text as the numbers the model reads, by the same steps as a reading."""
         from blue_onnx import prepare_text_for_synthesis, strip_lang_tags_from_phoneme_string, tag_latin_runs
 
-        phonemizer = hebrew_phonemes.load(hebrew_phonemes.DEFAULT)
+        phonemizer = self._phonemizer()
         with self.lock:
-            self.tts.g2p.renikud = phonemizer
+            self._read_with(phonemizer)
             tagged = tag_latin_runs(prepare_text_for_synthesis(text, lang=language, mark_slow=False), language)
             phonemes = strip_lang_tags_from_phoneme_string(self.tts.g2p.phonemize(tagged, lang=language))
             return self.tts.text_processor([phonemes], [language], self.tts.affricate_ligatures, self.tts.lang_tags)[0][0]
@@ -996,19 +1002,34 @@ class BlueV3Engine:
         reason = self.match_failed.get(voice) if match else None
         return {"kind": "match_failed", "voice": voice, "reason": reason} if reason else None
 
-    def diacritize(self, text: str) -> str:
-        return strip_niqqud(text)
+    @staticmethod
+    def _phonemizer(phonemes=hebrew_phonemes.DEFAULT):
+        # The package's own setting drops typed niqqud; this one lets it decide a word's vowels.
+        return hebrew_phonemes.load(phonemes, niqqud="use")
+
+    def _read_with(self, phonemizer) -> None:
+        """Called with the lock held. The package's text front end keeps the first model it was given, so a
+        later choice has to reach it too."""
+        self.tts.g2p.renikud = phonemizer
+        front = getattr(self.tts.g2p, "site_front", None)
+        if front:
+            front()._renikud = phonemizer
+
+    def diacritize(self, text: str, phonemes=hebrew_phonemes.DEFAULT) -> str:
+        return self._phonemizer(phonemes).vocalize(text)
 
     def synthesize(self, text, voice, speed, language="he", steps=8, guidance=4.0, seed=None,
                    phonemes=hebrew_phonemes.DEFAULT, match=False, **_):
         if language not in self.LANGUAGES:
             raise ValueError(f"BlueV3 doesn't read '{language}'")
-        phonemizer = hebrew_phonemes.load(phonemes)  # as the package loads it: typed niqqud is ignored
+        phonemizer = self._phonemizer(phonemes)  # before the lock: the first use may download it
         closer = match and voice in self.recordings  # the built-in voices have no recording to tune to
         style, share = self._closer(voice) if closer else (self.voices[voice], 1.0)
         pace = self.HEBREW_PACE if language == "he" else 1.0
+        if language == "he":
+            text = self.LATIN_AFTER_PREFIX.sub(r"\1 ", text)  # the dash is read as a break: "ב- what's up"
         with self.lock:
-            self.tts.g2p.renikud = phonemizer
+            self._read_with(phonemizer)
             if seed is not None:
                 np.random.seed(seed)  # the flow starts from np.random noise
             audio, _ = self.tts(text, lang=language, style=style, total_step=int(steps),
@@ -1028,6 +1049,7 @@ class KokoroEngine:
     label = "Kokoro"
     custom_voices = False
     uses_niqqud = True
+    reads_stress = True
     model_dir = ROOT / "models" / "kokoro-hebrew"
     # Kokoro's English voice styles have the same shape and read Hebrew clearly with this
     # model (Whisper heard 85-98% of words alone, 98-100% blended 50/50 with Shaul).

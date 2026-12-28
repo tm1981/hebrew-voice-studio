@@ -3,6 +3,7 @@
 Run from the project folder: python -m unittest discover tests
 """
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -13,6 +14,8 @@ import hebrew_phonemes
 import model_files
 
 try:
+    import numpy as np
+
     import engines
 except ImportError:  # an env without the app's packages
     engines = None
@@ -54,10 +57,22 @@ class HebrewPhonemesTest(unittest.TestCase):
 
     @unittest.skipIf(engines is None, "needs the voice env")
     def test_niqqud_preview_follows_the_choice(self):
-        for cls in (engines.LightBlueEngine, engines.BlueTTS25Engine, engines.KokoroEngine):
+        for cls in (engines.LightBlueEngine, engines.BlueTTS25Engine, engines.BlueV3Engine, engines.KokoroEngine):
             engine = cls.__new__(cls)  # without loading its voice model
             self.assertEqual(engine.diacritize("שלום"), "renikud-plus:שלום")
             self.assertEqual(engine.diacritize("שלום", phonemes="kolai"), "kolai-nikud:שלום")
+
+    @unittest.skipIf(engines is None, "needs the voice env")
+    def test_bluev3_reads_typed_niqqud(self):
+        engine = engines.BlueV3Engine.__new__(engines.BlueV3Engine)  # without loading its voice model
+        engine.lock, engine.sample_rate, engine.voices, engine.recordings = threading.Lock(), 44100, {"noa": "noa"}, {}
+        engine._limit_peak = lambda audio: audio
+        engine.tts = mock.Mock(return_value=(np.ones((1, 44100), np.float32), None))
+        for phonemes in hebrew_phonemes.FILES:
+            engine.synthesize("הוא דִּבֵּר", "noa", 1.0, phonemes=phonemes)
+            self.assertEqual(engine.tts.g2p.renikud.settings, {"niqqud": "use"})
+            self.assertEqual(engine.tts.call_args.args[0], "הוא דִּבֵּר")
+        self.assertTrue(engine.uses_niqqud)
 
 
 if __name__ == "__main__":
