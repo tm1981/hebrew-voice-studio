@@ -18,6 +18,7 @@ a cloud service.
 | **Blue 2.5** (BlueTTS v2.5) | CPU, in the server | Female (Hebrew), Christabel, Liberty, Decker, Jason | yes (voice likeness on par with LightBlue) | Newer model by LightBlue's author (more training, 7 languages in its mix); about half LightBlue's speed. |
 | **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself. Niqqud you type sets a word's vowels, and the stress mark its stress. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. The app reads Hebrew a little faster than the model's own pace, which sounded slow, and shortens the silence after each sentence. |
 | **Kokoro** Hebrew | CPU, in the server | shaul, plus alice, emma, heart, lewis, michael, onyx, puck, and heart, emma and michael blended with Shaul | no | Fast and clear. Non-commercial license. |
+| **Pokka** 1.1 | CPU, in the server | female (Arabic) | yes | **Levantine Arabic** without a GPU, and four other Arabic dialects (a setting in Advanced). Reads English, not Hebrew. Second to Replica Harf SY in a blind test of Levantine sentences. About 3 to 6x real time, about 0.7 GB of memory. |
 | **Chatterbox** Multilingual | GPU, in the server | default | yes | Expression and voice-adherence controls. About 4x real time, about 4 GB. Also reads Arabic. |
 | **OmniVoice** | GPU, worker process (env `omnivoice`) | female, male | yes (good) | Started and stopped by the server. |
 | **Higgs Audio v3** (Boson AI's Higgs TTS 3, 4B) | GPU, worker process (env `higgs`) | 6 generic presets | yes (good) | About 2.5x real time. 9 of 60 test sentences had a garbled word in testing. |
@@ -37,7 +38,7 @@ a cloud service.
 Chatterbox and VoXtream3 also read Arabic. They find Arabic by themselves in each sentence, so there's nothing to
 choose, and Hebrew, English and Arabic sentences can share one text. Numbers, dates, times
 and phone numbers in Arabic sentences become Arabic words. Replica Harf SY is made for Levantine Arabic and is
-the best one for it. The other engines haven't been tested with Arabic.
+the best one for it; Pokka reads it without a GPU. The other engines haven't been tested with Arabic.
 
 English words inside Hebrew text, and English-only text, are read by every engine except
 Zonos, which reads Hebrew only, and F5-TTS, which reads a sentence in Hebrew or in English but
@@ -64,6 +65,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 | `blue25` | Blue 2.5 |
 | `bluev3` | BlueV3 |
 | `kokoro` | Kokoro Hebrew |
+| `pokka` | Pokka |
 | `chatterbox` | Chatterbox Multilingual |
 | `omnivoice` | OmniVoice |
 | `harf` | Replica Harf SY |
@@ -695,6 +697,7 @@ consent of the person whose voice it is.
 | ZONOS3-Mini | `Zyphra/ZONOS3-Mini` (the quantized GGUF files), run by its own C++/ggml server | Apache 2.0 | [model](https://huggingface.co/Zyphra/ZONOS3-Mini) · [code](https://github.com/Zyphra/ZONOS3-Mini) |
 | voxtream2-he | Hebrew fine-tune `flowty1/voxtream2-he` of `herimor/voxtream2`, with the Mimi codec, the ReDimNet speaker encoder and the Sidon speech enhancer | **GPL-3.0** (the parts keep their own licenses) | [model](https://huggingface.co/flowty1/voxtream2-he) · [code](https://github.com/flowtyone/voxtream2-he) |
 | VoXtream3 | `herimor/voxtream3`, by KTH, with the Mimi codec, the ReDimNet2 speaker encoder, RenikudPlus (Hebrew phonemes), CATT (Arabic vowel marks) and Sidon (cleans the voice's recording) | **CC BY-NC 4.0** (non-commercial; the parts keep their own licenses) | [model](https://huggingface.co/herimor/voxtream3) · [code](https://github.com/herimor/voxtream) |
+| Pokka | Pokka 1.1 (`bgub/pokka`, the large 8-bit variant), run with the `pokka-tts` package | Apache 2.0; its Arabic voice (FLEURS-R) is CC BY 4.0 | [model](https://huggingface.co/bgub/pokka) |
 | Replica Harf SY | `tokenaii/Replica-Harf-SY` (its license calls it Replica Tashkeel SY), by TokenAI, OmniVoice trained further on Levantine Arabic | **Non-commercial** (see the model page) | [model](https://huggingface.co/tokenaii/Replica-Harf-SY) |
 | Zonos (optional) | Zonos-Hebrew (`notmax123/Zonos-Hebrew`), built on Zyphra's Zonos | **CC BY-NC 4.0** (non-commercial) | [model](https://huggingface.co/notmax123/Zonos-Hebrew) · [code](https://github.com/maxmelichov/Zonos-Hebrew) |
 | Speech-to-text | Hebrew fine-tune `ivrit-ai/whisper-large-v3-turbo` of OpenAI's Whisper large-v3-turbo | Apache 2.0 | [model](https://huggingface.co/ivrit-ai/whisper-large-v3-turbo) |

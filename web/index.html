@@ -799,6 +799,8 @@ const STR = {
     "opt.guidance": "Text adherence", "opt.guidance.hint": "Higher follows the text more strictly; too high can sound harsh",
     "opt.phonemes": "Hebrew pronunciation", "opt.phonemes.hint": "KolAI is better with names and stress, and reads more formally. The first time, it downloads 620 MB",
     "opt.match": "Closer match", "opt.match.hint": "Tunes BlueV3 to your own voice's recording, in Hebrew or English, so it can sound more like the speaker. Some voices gain more than others. The first reading of a voice waits 15 to 30 seconds; the first ever also downloads 290 MB",
+    "opt.dialect": "Arabic dialect", "opt.dialect.hint": "Levantine was the one tested by listening",
+    "optv.levantine": "Levantine", "optv.standard": "Standard", "optv.egyptian": "Egyptian", "optv.gulf": "Gulf", "optv.maghrebi": "Maghrebi",
     "optv.renikud": "RenikudPlus (everyday)", "optv.kolai": "KolAI (more formal)",
     "opt.blend": "Blend with Shaul", "opt.blend.hint": "Mixes in Shaul, the voice Kokoro's Hebrew was trained on: clearer Hebrew, less of the chosen voice",
     "opt.top_p": "Top-p", "opt.top_p.hint": "Lower keeps to the likeliest sounds: steadier, less varied",
@@ -859,7 +861,8 @@ const STR = {
     voicesHelp: "The built-in voices of every engine, plus voices you add. A voice you add is cloned by every engine that can clone.",
     builtin: "Built-in", custom: "Your voice", use: "Use", inUse: "Selected", fast: "fast", needsRecording: "add a recorded voice to use it", hebrewOnly: "Hebrew only", hebrewOnlyHint: "This engine reads Hebrew only: English words in the text will come out wrong.",
     oneLanguage: "Hebrew or English", oneLanguageHint: "Each sentence should be all Hebrew or all English: English words inside a Hebrew sentence will come out wrong. The first English sentence downloads a second model and takes longer.",
-    arabicHint: "This text has Arabic. Replica Harf SY (Levantine), Chatterbox and VoXtream3 read it; the other engines haven't been tested with it.",
+    arabicHint: "This text has Arabic. Replica Harf SY and Pokka (Levantine), Chatterbox and VoXtream3 read it; the other engines haven't been tested with it.",
+    arabicOnlyHint: "Reads Levantine Arabic without the GPU, and English. It can't read Hebrew. A recording in Hebrew works as the voice; one in Arabic may sound more natural.",
     arabicFirst: "Levantine Arabic", arabicFirstHint: "Made for Levantine Arabic. It reads English too, but Hebrew text often comes out wrong. A recording in Hebrew works as the voice; one in Arabic may sound more natural.", noHebrew: "English only", noHebrewHint: "Reads English only: Hebrew text comes out as nonsense. A recording of a Hebrew speaker still works as the voice. The first reading with a recorded voice takes longer, while Whisper writes down its words.",
     englishOnly: "English first", englishOnlyHint: "Made for English. It reads Hebrew with an English accent and sometimes drops or adds words; 7B with a recording of a Hebrew speaker does this best. Don't add niqqud. Its first reading loads the model, which takes a minute or more.",
     deleteVoiceConfirm: "Delete the voice “{name}” from all engines?", voiceDeleted: "The voice “{name}” was deleted.",
@@ -1017,6 +1020,8 @@ const STR = {
     "opt.guidance": "היצמדות לטקסט", "opt.guidance.hint": "גבוה נצמד לטקסט חזק יותר; גבוה מדי עלול להישמע צורם",
     "opt.phonemes": "הגיית העברית", "opt.phonemes.hint": "KolAI מדויק יותר בשמות ובהטעמה, וקורא בשפה רשמית יותר. בפעם הראשונה יורדים 620 מ״ב",
     "opt.match": "דמיון מדויק יותר", "opt.match.hint": "מכוון את BlueV3 להקלטה של הקול שלכם, בעברית או באנגלית, כדי שיישמע דומה יותר לדובר. יש קולות שמרוויחים מזה יותר. הקריאה הראשונה בכל קול ממתינה 15 עד 30 שניות; בפעם הראשונה בכלל יורדים גם 290 מ״ב",
+    "opt.dialect": "ניב ערבי", "opt.dialect.hint": "רק הלבנטינית נבדקה בהאזנה",
+    "optv.levantine": "לבנטינית", "optv.standard": "תקנית", "optv.egyptian": "מצרית", "optv.gulf": "המפרץ", "optv.maghrebi": "מגרבית",
     "optv.renikud": "RenikudPlus (יומיומי)", "optv.kolai": "KolAI (רשמי יותר)",
     "opt.blend": "מיזוג עם שאול", "opt.blend.hint": "מערבב את שאול, הקול שעליו אומנה העברית של Kokoro: עברית ברורה יותר, פחות מהקול הנבחר",
     "opt.top_p": "Top-p", "opt.top_p.hint": "נמוך נצמד לצלילים הסבירים ביותר: יציב יותר, פחות מגוון",
@@ -1077,7 +1082,8 @@ const STR = {
     voicesHelp: "הקולות המובנים של כל מנוע, וגם קולות שהוספתם. קול שתוסיפו ישובט בכל מנוע שיודע לשבט קול.",
     builtin: "מובנה", custom: "קול שלך", use: "בחירה", inUse: "נבחר", fast: "מהיר", needsRecording: "צריך להוסיף קול מוקלט", hebrewOnly: "עברית בלבד", hebrewOnlyHint: "המנוע הזה קורא עברית בלבד: מילים באנגלית בטקסט ייצאו משובשות.",
     oneLanguage: "עברית או אנגלית", oneLanguageHint: "כל משפט צריך להיות כולו בעברית או כולו באנגלית: מילים באנגלית בתוך משפט בעברית ייצאו משובשות. המשפט הראשון באנגלית מוריד מודל נוסף ולוקח יותר זמן.",
-    arabicHint: "בטקסט יש ערבית. Replica Harf SY (לבנטינית), Chatterbox ו־VoXtream3 קוראים אותה; שאר המנועים לא נבדקו איתה.",
+    arabicHint: "בטקסט יש ערבית. Replica Harf SY ו־Pokka (לבנטינית), Chatterbox ו־VoXtream3 קוראים אותה; שאר המנועים לא נבדקו איתה.",
+    arabicOnlyHint: "קורא ערבית לבנטינית בלי ה־GPU, וגם אנגלית. הוא לא קורא עברית. הקלטה בעברית עובדת כקול; הקלטה בערבית עשויה להישמע טבעית יותר.",
     arabicFirst: "ערבית לבנטינית", arabicFirstHint: "נבנה לערבית לבנטינית. הוא קורא גם אנגלית, אבל טקסט בעברית יוצא הרבה פעמים שגוי. הקלטה בעברית עובדת כקול; הקלטה בערבית עשויה להישמע טבעית יותר.", noHebrew: "אנגלית בלבד", noHebrewHint: "קורא אנגלית בלבד: טקסט בעברית יוצא חסר פשר. הקלטה של דובר עברית עדיין עובדת כקול. ההקראה הראשונה עם קול מוקלט לוקחת יותר זמן, כי Whisper כותב את המילים שלו.",
     englishOnly: "בעיקר אנגלית", englishOnlyHint: "נבנה לאנגלית. הוא קורא עברית במבטא אנגלי ולפעמים משמיט או מוסיף מילים; הכי טוב עם 7B והקלטה של דובר עברית. בלי ניקוד. ההקראה הראשונה טוענת את המודל, וזה לוקח דקה או יותר.",
     deleteVoiceConfirm: "למחוק את הקול \"{name}\" מכל המנועים?", voiceDeleted: "הקול \"{name}\" נמחק.",
@@ -1994,7 +2000,7 @@ api("/engines/info").then(r => r.json()).then(d => { engineInfo = d; renderEngin
 
 function updateArabicHint() {
   $("stressMark").hidden = !selectedVoice().reads_stress || textEl.hidden;
-  $("arabicHint").hidden = ["chatterbox", "voxtream3", "harf"].includes(selectedVoice().engine) || !/[ء-ي]/.test(textEl.value);
+  $("arabicHint").hidden = ["chatterbox", "voxtream3", "harf", "pokka"].includes(selectedVoice().engine) || !/[ء-ي]/.test(textEl.value);
 }
 
 function onVoiceChange() {
@@ -2004,8 +2010,9 @@ function onVoiceChange() {
   $("hebrewOnlyHint").hidden = !v.hebrew_only;
   $("oneLanguageHint").hidden = !v.one_language;
   $("englishOnlyHint").hidden = !v.english_only;
-  $("noHebrewHint").hidden = !v.no_hebrew;
+  $("noHebrewHint").hidden = !v.no_hebrew || v.arabic_first;
   $("arabicFirstHint").hidden = !v.arabic_first;
+  $("arabicFirstHint").textContent = t(v.no_hebrew ? "arabicOnlyHint" : "arabicFirstHint");
   updateArabicHint();
   renderEngineInfo();
   renderEngineOptions();

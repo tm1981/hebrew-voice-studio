@@ -40,6 +40,8 @@ SOURCES = {
     "phonikud": ("hf", "thewh1teagle/phonikud-onnx@b806189fe1fc0085b1012b7560ffb5e8ecfd72a2", ["phonikud-1.0.int8.onnx"], "kokoro-hebrew"),
     "kokoro-english-voices": ("url", "https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
                                      "model-files-v1.0/voices-v1.0.bin", None, "kokoro-hebrew/voices-english.bin"),
+    # The large variant of Pokka 1.1; its smaller "mini" did worse in Levantine (see PokkaEngine)
+    "pokka": ("hf", "bgub/pokka@1d01f1defb43f71f35869675f0dd00be3a366ed1", ["pokka-q8/*", "README.md", "LICENSE*"], "pokka"),
     "dicta": ("url", "https://github.com/thewh1teagle/dicta-onnx/releases/download/"
                      "model-files-v1.0/dicta-1.0.int8.onnx", None, "dicta-1.0.int8.onnx"),
 }

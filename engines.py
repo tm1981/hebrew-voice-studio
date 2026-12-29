@@ -1158,6 +1158,85 @@ class KokoroEngine:
         return join_with_pauses(parts, self.sample_rate)
 
 
+class PokkaEngine:
+    """Pokka 1.1 (large, 8-bit): Arabic dialects on the CPU, for when the GPU is full. In a blind test of 6
+    Levantine sentences in a cloned voice 3 sounded like good Levantine and all 6 like the speaker (Replica
+    Harf SY, on the GPU: 5 and 6; Pokka's own "mini": 2 and 5). It reads English too, and has no Hebrew."""
+
+    name = "pokka"
+    label = "Pokka"
+    custom_voices = True
+    uses_niqqud = False
+    native_speed = False
+    arabic_first = no_hebrew = True
+    sample_rate = 24000
+    DIALECTS = {"levantine": "ar-LEV", "standard": "ar-MSA", "egyptian": "ar-EG", "gulf": "ar-GLF", "maghrebi": "ar-MAG"}
+    TRIES = 6
+    option_specs = [choice("dialect", list(DIALECTS), "levantine"), rng("temperature", 0.25, 0.0, 1.0, 0.05), SEED]
+
+    def __init__(self):
+        from pokka import PokkaTTS
+
+        print("Loading Pokka (CPU)...")
+        folder = ensure_model("pokka", "pokka/pokka-q8/model.safetensors").parent
+        self.tts = PokkaTTS.from_pretrained(folder, backend="cpu")
+        self.lock = threading.Lock()
+        self.voices = {"female": "ar"}  # its one Arabic voice; the others are speakers of other languages
+        self.builtin_voices = set(self.voices)
+        load_custom_voices(self)
+
+    def add_voice(self, name: str, audio_path: Path) -> None:
+        cache = audio_path.with_suffix(".pokka.npy")
+        if is_fresh(cache, audio_path):
+            latents = np.load(cache)
+        else:
+            with self.lock:
+                latents = self.tts.encode_voice(audio_path)  # the first 10 s of speech
+            np.save(cache, latents)
+        with self.lock:
+            self.voices[name] = latents
+
+    def remove_voice(self, name: str) -> None:
+        with self.lock:
+            self.voices.pop(name, None)
+
+    def diacritize(self, text: str) -> str:
+        return text
+
+    @staticmethod
+    def max_seconds(text: str) -> float:
+        """The longest a good reading of this text gets: normal ones take 0.07 s per letter, 0.14 for a few words."""
+        return 0.8 + 0.1 * len(text)
+
+    def _read(self, text: str, voice, dialect: str, temperature: float, seed: int) -> np.ndarray:
+        if re.search("[ء-ي]", text):
+            language = {"lang": "ar", "variety": self.DIALECTS[dialect]}
+        elif re.search("[א-ת]", text):
+            raise ValueError("Pokka reads Arabic and English, not Hebrew. Choose another engine for Hebrew text.")
+        else:
+            language = {"lang": "en"}
+        # Sentences come out the same length every time (40 of 40), but a word or two alone can run on
+        # into babble ("مرحبا": 3 of 8 readings to the length cap), so a reading too long for its text is made again.
+        tries = []
+        for i in range(self.TRIES):
+            audio, _ = self.tts.generate(text, voice=voice, temp=temperature, seed=seed + i, **language)
+            if len(audio) / self.sample_rate <= self.max_seconds(text):
+                return audio
+            tries.append(audio)
+        return min(tries, key=len)
+
+    def synthesize(self, text, voice, speed, dialect="levantine", temperature=0.25, seed=None, **_):
+        with self.lock:
+            parts = [self._read(chunk, self.voices[voice], dialect, temperature, 470 if seed is None else seed)
+                     for chunk in split_sentences(text, max_chars=300)]
+        audio = join_with_pauses(parts, self.sample_rate)
+        if speed != 1.0:
+            from speed import change_speed
+
+            audio = change_speed(audio, self.sample_rate, speed)
+        return audio
+
+
 OMNIVOICE_AGES = ["", "child", "teenager", "young adult", "middle-aged", "elderly"]
 OMNIVOICE_PITCHES = ["", "very low pitch", "low pitch", "moderate pitch", "high pitch", "very high pitch"]
 OMNIVOICE_ACCENTS = ["", "american accent", "british accent", "australian accent", "canadian accent", "indian accent",
@@ -1603,7 +1682,7 @@ def load_engines(device: str, server_port: int, zonos_url: str = ZONOS_URL) -> d
 
     engines = {}
     factories = [("lightblue", LightBlueEngine), ("blue25", BlueTTS25Engine), ("bluev3", BlueV3Engine),
-                 ("kokoro", KokoroEngine),
+                 ("kokoro", KokoroEngine), ("pokka", PokkaEngine),
                  *([] if MLX else [("chatterbox", lambda: ChatterboxEngine(device))])]
     if zonos_url:
         factories.append(("zonos", lambda: ZonosEngine(zonos_url)))
