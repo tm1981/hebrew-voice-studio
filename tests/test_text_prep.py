@@ -127,10 +127,43 @@ CASES = [
     ('קניתי מחשב ב-2024. The M4 chip has 16GB of memory. יש לו 3 שנות אחריות.', 'קניתי מחשב באלפיים עשרים וארבע. The M four chip has sixteen GB of memory. יש לו שלוש שנות אחריות.'),
 ]
 
+ARABIC_CASES = [
+    # day/month with no year is a date after a word like "يوم", or with "ب" or "ل" attached
+    ("الاجتماع يوم 15/3 الساعة 10:30.", "الاجتماع يوم خمسة عشر مارس الساعة عشرة و ثلاثون."),
+    ("الاجتماع يوم 15.3 الساعة عشرة.", "الاجتماع يوم خمسة عشر مارس الساعة عشرة."),
+    ("من 15/3 لحد 20/4.", "من خمسة عشر مارس لحد عشرون أبريل."),
+    ("الموعد ل15/3.", "الموعد لخمسة عشر مارس."),
+    ("يوم 40/3 مش موجود.", "يوم أربعون على ثلاثة مش موجود."),
+    # otherwise a fraction, a score or a rate
+    ("بدي 1/2 كيلو.", "بدي نصف كيلو."),
+    ("أكلت 3/4 الكيكة.", "أكلت ثلاثة أرباع الكيكة."),
+    ("العلامة 9/10.", "العلامة تسعة على عشرة."),
+    ("مفتوح 24/7.", "مفتوح أربعة و عشرون على سبعة."),
+    ("السعر 15.3 شيكل.", "السعر خمسة عشر فاصلة ثلاثة شيكل."),
+    # letters written onto the number
+    ("اشتريته ب250 شيكل.", "اشتريته بمئتان و خمسون شيكل."),
+    ("اشتريته بـ250 ₪.", "اشتريته بمئتان و خمسون شيكل."),
+    ("الساعة ب10:30.", "الساعة بعشرة و ثلاثون."),
+    ("عندي 3 أولاد و5 بنات.", "عندي ثلاثة أولاد وخمسة بنات."),
+    ("وال20 الباقيين.", "والعشرون الباقيين."),
+    # what no rule takes still isn't Hebrew
+    ("النتيجة 3:2.", "النتيجة ثلاثة:اثنان."),
+    ("كومبيوتر 16GB رام.", "كومبيوتر ستة عشر GB رام."),
+    ("غرفة A12 هون.", "غرفة A اثنا عشر هون."),
+    # the languages stay apart
+    ("סיפרתי לו مرحبا ו-5 ילדים.", "סיפרתי לו مرحبا וחמישה ילדים."),
+    ("الاجتماع يوم 15/3/2026.", "الاجتماع يوم خمسة عشر مارس ألفان و ستة و عشرون."),
+]
+
 
 class NormalizeTest(unittest.TestCase):
     def test_cases(self):
         for text, expected in CASES:
+            with self.subTest(text=text):
+                self.assertEqual(normalize(text), expected)
+
+    def test_numbers_in_arabic_become_arabic_words(self):
+        for text, expected in ARABIC_CASES:
             with self.subTest(text=text):
                 self.assertEqual(normalize(text), expected)
 
@@ -140,7 +173,7 @@ class NormalizeTest(unittest.TestCase):
 
     def test_long_runs_stay_fast(self):
         # Patterns that backtrack badly took seconds on inputs like these (the request limit is 5000).
-        for text in ("1." + " " * 5000 + "x", "1" * 5000, "+1 " * 1700, "0-" * 2500, "1990-" * 1000, "₪ " * 2500):
+        for text in ("1." + " " * 5000 + "x", "1" * 5000, "+1 " * 1700, "0-" * 2500, "1990-" * 1000, "₪ " * 2500, "و" * 5000, "ب5" * 1500, "يوم 3/4 " * 600):
             start = time.perf_counter()
             normalize(text)
             self.assertLess(time.perf_counter() - start, 1.0, text[:20])

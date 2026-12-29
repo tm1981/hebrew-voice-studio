@@ -154,6 +154,19 @@ _CURRENCY_BEFORE = re.compile(rf"([₪$€£])\s*({_NUMBER})")
 _DATE = re.compile(rf"(?:([{PREFIXES}]{{1,3}})-?)?(?<!\d)(\d{{1,2}})[/.](\d{{1,2}})[/.](\d{{4}}|\d{{2}})(?!\d)")
 _ARABIC_DATE = re.compile(r"(?<![\d/.])(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})(?!\d)")
 _ARABIC_NUMBER = re.compile(rf"(?:([₪$€£])\s?)?(?<![\w.,/:])({_NUMBER})(?::(\d{{2}})(?!\d))?(?:\s?([%٪]))?(?:\s?([₪$€£]))?")
+# "1/2", "9/10", "24/7", or a day and month: which one is in _expand_arabic_pair
+_ARABIC_PAIR = re.compile(r"(?<![\w.,/:])(\d{1,4})([/.])(\d{1,4})(?![\w/]|[.,:]\d)")
+ARABIC_DATE_BEFORE = {"يوم", "ليوم", "بيوم", "تاريخ", "بتاريخ", "لتاريخ"}
+# With "/" these say a date too; with "." they can come before a plain number ("من 3.5 كيلو")
+ARABIC_SLASH_DATE_BEFORE = {"في", "من", "لحد", "لغاية", "حتى", "قبل", "بعد", "منذ"}
+ARABIC_FRACTIONS = {(1, 2): "نصف", (1, 3): "ثلث", (2, 3): "ثلثين", (1, 4): "ربع", (3, 4): "ثلاثة أرباع"}
+# Letters written onto a number ("ب250", "و5", "وال20", "بـ250"). JOINT keeps them apart from it until it
+# is in words: the number rules leave a number inside a word alone, and then Hebrew's took it.
+JOINT = "\u2060"
+_ARABIC_PREFIX = re.compile(r"(?<!\w)([وف]?[بلك]?(?:ال)?|[وف]?لل)ـ?(?=\d)")
+_LAST_ARABIC_WORD = re.compile(rf"([{ARABIC}]+)[ \t]*$")
+_NEXT_SCRIPT = re.compile(rf"^[^{HEBREW}{ARABIC}.!?؟\n]*([{HEBREW}{ARABIC}])")
+_LAST_SCRIPT = re.compile(rf"([{HEBREW}{ARABIC}])[^{HEBREW}{ARABIC}.!?؟\n]*$")
 _GERSHAYIM = str.maketrans({"״": '"', "׳": "'", "“": '"', "”": '"', "’": "'"})
 
 
@@ -419,6 +432,28 @@ def _expand_arabic_date(m: re.Match) -> str:
     return f"{_arabic(day)} {ARABIC_MONTHS[month - 1]} {_arabic(year + (2000 if len(m.group(3)) == 2 else 0))}"
 
 
+def _arabic_sentence(text: str, start: int, end: int) -> bool:
+    """As _in_arabic, but past English words: whether Arabic, not Hebrew, is around text[start:end]."""
+    letter = _NEXT_SCRIPT.search(text[end:end + 200]) or _LAST_SCRIPT.search(text[max(0, start - 200) : start])
+    return bool(letter and _ARABIC_LETTER.match(letter.group(1)))
+
+
+def _expand_arabic_pair(m: re.Match) -> str:
+    if not _in_arabic(m.string, m.start(), m.end()):
+        return m.group(0)
+    a, slash, b = int(m.group(1)), m.group(2) == "/", int(m.group(3))
+    head = m.string[max(0, m.start() - 40) : m.start()]
+    before = _LAST_ARABIC_WORD.search(head)
+    before = before.group(1) if before else ""
+    dated = before in ARABIC_DATE_BEFORE or slash and (
+        before in ARABIC_SLASH_DATE_BEFORE or head.endswith((f"ب{JOINT}", f"ل{JOINT}")))
+    if dated and 1 <= a <= 31 and 1 <= b <= 12:
+        return f"{_arabic(a)} {ARABIC_MONTHS[b - 1]}"
+    if not slash:
+        return m.group(0)  # a decimal number
+    return ARABIC_FRACTIONS.get((a, b)) or f"{_arabic(a)} على {_arabic(b)}"
+
+
 def _expand_arabic_number(m: re.Match) -> str:
     if not _in_arabic(m.string, m.start(2), m.end(2)):
         return m.group(0)
@@ -500,6 +535,8 @@ def _split_glued_number(m: re.Match) -> str:
     word = m.group(0)
     if _ORDINAL.fullmatch(word):
         return word
+    if _arabic_sentence(m.string, m.start(), m.end()):
+        return " ".join(_GLUED_PARTS.findall(word))
     if not _english_around(m.string, m.start()):
         return " ".join("-".join(LETTER_NAMES[c] for c in part) if part.isupper() and len(part) <= 5 else part
                         for part in _GLUED_PARTS.findall(word))
@@ -571,16 +608,22 @@ def normalize(text: str, spell_latin: bool = True) -> str:
         text = pattern.sub(lambda m, r=reading: m.group(1) + r, text)
     text = _LIST_ITEM.sub(_expand_list_item, text)
     text = _MAQAF_NUMBER.sub(lambda m: m.group(1) + "-", text)
+    text = _ARABIC_PREFIX.sub(lambda m: m.group(1) + JOINT if m.group(0) else "", text)
     text = _ISO_DATE.sub(_reorder_iso_date, text)
     text = _PHONE.sub(_expand_phone, text)
     text = _YEAR_RANGE.sub(_expand_year_range, text)
     text = _ARABIC_DATE.sub(_expand_arabic_date, text)
-    text = _ARABIC_NUMBER.sub(_expand_arabic_number, text)
-    text = _HEBREW_UNIT.sub(_expand_hebrew_unit, text)
+    text = _ARABIC_PAIR.sub(_expand_arabic_pair, text)
+    text = _ARABIC_NUMBER.sub(_expand_arabic_number, text).replace(JOINT, "")
+    text = _HEBREW_UNIT.sub(
+        lambda m: m.group(0) if _arabic_sentence(m.string, m.start(), m.end()) else _expand_hebrew_unit(m), text)
     text = _ACRONYM.sub(lambda m: _expand_acronym(m, spell_latin), text)
     text = _GLUED_NUMBER.sub(_split_glued_number, text)
     text = _ENGLISH_DATE.sub(_expand_english_date, text)
     text = _ENGLISH_PAIR.sub(_expand_english_pair, text)
+    # Whatever is left in an Arabic sentence, before the English and Hebrew rules take it ("3:2", "16 GB")
+    text = re.sub(r"\d+", lambda m: _arabic(int(m.group(0))) if len(m.group(0)) < 16
+                  and _arabic_sentence(m.string, m.start(), m.end()) else m.group(0), text)
     text = _ENGLISH_NUMBER.sub(_expand_english, text)
     text = _HEBREW_MONEY.sub(_expand_hebrew_money, text)
     text = _SCALE_CURRENCY.sub(lambda m: f"{m.group(1)} {CURRENCY[m.group(2)]}", text)
