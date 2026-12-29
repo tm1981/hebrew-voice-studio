@@ -38,6 +38,15 @@ class HarfWorkerTest(unittest.TestCase):
     def test_omnivoice_still_reads_as_hebrew(self):
         self.assertEqual(omnivoice_worker.OmniVoiceBackend().language("Good morning."), "he")
 
+    def test_text_without_a_final_mark_gets_a_full_stop(self):
+        """Without one, 22 of 50 readings were still speaking when the audio ended."""
+        for text, read in (("وين رايح اليوم", "وين رايح اليوم."), ("إذا بدك تجي معنا، ", "إذا بدك تجي معنا."),
+                           ("كيفك اليوم؟", "كيفك اليوم؟"), ("Good morning!", "Good morning!"),
+                           ('قال: "وين رايح؟"', 'قال: "وين رايح؟"'), ("tamer (Mansour)", "tamer (Mansour).")):
+            with self.subTest(text=text), mock.patch.object(omnivoice_worker.OmniVoiceBackend, "synthesize") as synthesize:
+                self.backend.synthesize(text, "female", 1.0)
+                self.assertEqual(synthesize.call_args.args[0], read)
+
     def test_voices_are_kept_apart_from_omnivoice(self):
         """An Arabic recording's transcript differs between the two, so they can't share a cache."""
         self.assertNotEqual(self.backend.cache_suffix, omnivoice_worker.OmniVoiceBackend.cache_suffix)
@@ -76,6 +85,7 @@ class HarfEngineTest(unittest.TestCase):
             harf = engines.RemoteEngine("harf", "Harf", "omnivoice", "harf_worker.py", 1, 1, info)
             omnivoice = engines.RemoteEngine("omnivoice", "OmniVoice", "omnivoice", "x.py", 1, 1, info)
         self.assertTrue(harf.arabic_first)
+        self.assertEqual(harf.readings_version, 2)  # the readings with cut endings aren't played again
         self.assertFalse(omnivoice.arabic_first)
         self.assertLessEqual({"female", "male"}, set(harf.voices))
 

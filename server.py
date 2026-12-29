@@ -1556,7 +1556,8 @@ def status():
                      "gpu": gpu, "loaded": loaded, "idle_minutes": idle, "keep_loaded": e.name in keep_loaded,
                      "loading_seconds": since(getattr(e, "loading_since", None)) if gpu else None,
                      "waiting_seconds": since(getattr(e, "load_waiting", None)) if gpu else None,
-                     "load_error": getattr(e, "load_error", None) if gpu and not loaded else None})
+                     "load_error": getattr(e, "load_error", None) if gpu and not loaded else None,
+                     "reads_on_cpu": gpu and e.reads_on_cpu})  # while unloaded
     return {
         "engines": rows, "gpu": gpu_summary(), "library_items": len(library.index), "library_bytes": library.size(), "memory_cache": len(api_cache.items),
         "jobs_running": sum(1 for j in jobs.jobs.values() if j["status"] == "running"),

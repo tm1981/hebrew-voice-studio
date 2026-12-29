@@ -18,7 +18,7 @@ a cloud service.
 | **Blue 2.5** (BlueTTS v2.5) | CPU, in the server | Female (Hebrew), Christabel, Liberty, Decker, Jason | yes (voice likeness on par with LightBlue) | Newer model by LightBlue's author (more training, 7 languages in its mix); about half LightBlue's speed. |
 | **BlueV3** | CPU, in the server | maya, noa, lily, tamar, shira, yael, emma, sara, adam, daniel, david, jonathan, ethan, michael, ariel | yes | Successor of Blue 2.5 by the same author (Nov 2026). Reads Hebrew, English, German, Spanish, Italian and Russian, and reads numbers, dates and Latin words inside Hebrew itself. Niqqud you type sets a word's vowels, and the stress mark its stress. About 21x real time on an M5 Pro; 10 to 11 of 12 test sentences word for word, with a recorded voice too. The app reads Hebrew a little faster than the model's own pace, which sounded slow, and shortens the silence after each sentence. |
 | **Kokoro** Hebrew | CPU, in the server | shaul, plus alice, emma, heart, lewis, michael, onyx, puck, and heart, emma and michael blended with Shaul | no | Fast and clear. Non-commercial license. |
-| **Pokka** 1.1 | CPU, in the server | female (Arabic) | yes | **Levantine Arabic** without a GPU, and four other Arabic dialects (a setting in Advanced). Reads English, not Hebrew. Second to Replica Harf SY in a blind test of Levantine sentences. About 3 to 6x real time, about 0.7 GB of memory. |
+| **Pokka** 1.1 | GPU or CPU, in the server | female (Arabic) | yes | **Levantine Arabic** even when the GPU is full, and four other Arabic dialects (a setting in Advanced). Reads English, not Hebrew. Second to Replica Harf SY in a blind test of Levantine sentences. About 50x real time on an RTX 5090 with 1.1 GB of GPU memory; without room there it reads on the CPU, at 1.5 to 6x, with about 0.7 GB of normal memory. |
 | **Chatterbox** Multilingual | GPU, in the server | default | yes | Expression and voice-adherence controls. About 4x real time, about 4 GB. Also reads Arabic. |
 | **OmniVoice** | GPU, worker process (env `omnivoice`) | female, male | yes (good) | Started and stopped by the server. |
 | **Higgs Audio v3** (Boson AI's Higgs TTS 3, 4B) | GPU, worker process (env `higgs`) | 6 generic presets | yes (good) | About 2.5x real time. 9 of 60 test sentences had a garbled word in testing. |
@@ -38,7 +38,7 @@ a cloud service.
 Chatterbox and VoXtream3 also read Arabic. They find Arabic by themselves in each sentence, so there's nothing to
 choose, and Hebrew, English and Arabic sentences can share one text. Numbers, dates, times
 and phone numbers in Arabic sentences become Arabic words. Replica Harf SY is made for Levantine Arabic and is
-the best one for it; Pokka reads it without a GPU. The other engines haven't been tested with Arabic.
+the best one for it; Pokka also reads it when the GPU is full. The other engines haven't been tested with Arabic.
 
 English words inside Hebrew text, and English-only text, are read by every engine except
 Zonos, which reads Hebrew only, and F5-TTS, which reads a sentence in Hebrew or in English but

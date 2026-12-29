@@ -59,8 +59,9 @@
     "english": {"en": "Reads it", "he": "קורא"},
     "arabic": {"en": "Levantine, and four other dialects not yet judged by listening. Whisper heard about 78% of words, but it is less reliable with dialect.", "he": "לבנטינית, ועוד ארבעה ניבים שעוד לא נבדקו בהאזנה. Whisper שמע כ־78% מהמילים, אבל הוא פחות אמין בניבים."},
     "clone": {"en": "Yes", "he": "כן"},
-    "speed": {"en": "About 3 to 6× real time, on the CPU", "he": "בערך פי 3 עד 6 מזמן אמת, על המעבד"},
-    "memory": {"en": "None: runs on the CPU, with about 0.7 GB of normal memory", "he": "לא צריך: רץ על המעבד, עם בערך 0.7 GB זיכרון רגיל"},
+    "speed": {"en": "About 50× real time on the GPU (RTX 5090); 1.5 to 6× on the CPU", "he": "בערך פי 50 מזמן אמת על ה־GPU (RTX 5090); פי 1.5 עד 6 על המעבד"},
+    "memory": {"en": "About 1.1 GB, or none: when the GPU is full it reads on the CPU, with about 0.7 GB of normal memory", "he": "בערך 1.1 GB, או בכלל לא: כשה־GPU מלא הוא קורא על המעבד, עם בערך 0.7 GB זיכרון רגיל"},
+    "gpu_gb": 1.1,
     "tested": {"en": "Blind test of 6 Levantine sentences in a recorded voice: 3 sounded like good Levantine and all 6 like the speaker. A word alone can run on, so a reading too long for its text is made again.", "he": "מבחן עיוור של 6 משפטים בלבנטינית בקול מוקלט: 3 נשמעו כמו לבנטינית טובה וכל ה־6 כמו הדובר. מילה בודדת עלולה להתארך, ולכן הקראה ארוכה מדי לטקסט נעשית מחדש."},
     "yours": {"en": "Second to Replica Harf SY for Levantine; for when the GPU is full.", "he": "שני אחרי Replica Harf SY ללבנטינית; למקרה שה־GPU מלא."}
   },

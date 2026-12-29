@@ -965,7 +965,7 @@ const STR = {
     auto30: "30 minutes", auto60: "1 hour", auto120: "2 hours", autoUnloadSaved: "Saved.",
     gpuFreed: "GPU engines unloaded. Each loads again when you read with it.",
     gpuFreedBusy: "Unloaded, except {names}: still reading. Try again when it's done.",
-    unload: "Unload", load: "Load", loadingShort: "Loading…", unloadedState: "Unloaded, loads on use",
+    unload: "Unload", load: "Load", loadingShort: "Loading…", unloadedState: "Unloaded, loads on use", onCpuState: "On the CPU; uses the GPU when there's room",
     engineBusy: "This engine is reading right now. Try again when it's done.",
     loadingEngine: "Loading {name}, this can take a few minutes… {s}s",
     engineLoaded: "{name} is loaded.",
@@ -1186,7 +1186,7 @@ const STR = {
     auto30: "30 דקות", auto60: "שעה", auto120: "שעתיים", autoUnloadSaved: "נשמר.",
     gpuFreed: "מנועי ה-GPU נפרקו. כל אחד ייטען מחדש כשתקריאו איתו.",
     gpuFreedBusy: "נפרקו, חוץ מ-{names}: עדיין מקריא. נסו שוב כשיסיים.",
-    unload: "פריקה", load: "טעינה", loadingShort: "טוען…", unloadedState: "פרוק, ייטען בשימוש",
+    unload: "פריקה", load: "טעינה", loadingShort: "טוען…", unloadedState: "פרוק, ייטען בשימוש", onCpuState: "על המעבד; עובר ל־GPU כשיש מקום",
     engineBusy: "המנוע מקריא כרגע. נסו שוב כשיסיים.",
     loadingEngine: "טוען את {name}, זה יכול לקחת כמה דקות… {s} שניות",
     engineLoaded: "{name} נטען.",
@@ -1333,7 +1333,7 @@ function renderStatus() {
       <td>${e.loading_seconds != null ? `<span class="dot busy" style="display:inline-block;margin-inline-end:8px"></span>${t("loadingState", { s: Math.round(e.loading_seconds) })}`
         : e.waiting_seconds != null ? `<span class="dot busy" style="display:inline-block;margin-inline-end:8px"></span>${t("waitingState")}`
         : e.gpu && !e.loaded && e.load_error ? `<span class="dot down" style="display:inline-block;margin-inline-end:8px"></span><span title="${esc(e.load_error)}">${esc(t("loadFailedState", { error: e.load_error.slice(0, 80) }))}</span>`
-        : e.gpu && !e.loaded ? `<span class="dot" style="display:inline-block;margin-inline-end:8px"></span><span class="muted">${t("unloadedState")}</span>`
+        : e.gpu && !e.loaded ? `<span class="dot" style="display:inline-block;margin-inline-end:8px"></span><span class="muted">${t(e.reads_on_cpu ? "onCpuState" : "unloadedState")}</span>`
         : `<span class="dot ${e.alive ? "ok" : "down"}" style="display:inline-block;margin-inline-end:8px"></span>${e.alive ? t("running") : t("notResponding")}`}</td>
       <td>${e.gpu ? `<input type="checkbox" data-keep="${esc(e.name)}" data-label="${esc(e.label)}" title="${t("keepLoadedHint")}" aria-label="${t("keepLoaded")}: ${esc(e.label)}"${e.keep_loaded ? " checked" : ""}>` : ""}</td>
       <td>${!e.gpu ? "" : e.loading_seconds != null || e.waiting_seconds != null ? `<button type="button" class="btn small" disabled>${t("loadingShort")}</button>`
@@ -1698,12 +1698,13 @@ $("autoUnload").addEventListener("change", async () => {
     setStatus(t("autoUnloadSaved"));
   } catch (e) { setStatus(errorText(e), true); }
 });
-async function unloadedEngine(voice) {
+// mustLoad: only if a reading has to wait for it (Pokka reads on the CPU meanwhile)
+async function unloadedEngine(voice, mustLoad = false) {
   const name = voice.engine;
   try {
     statusData = await (await api("/status")).json();
     const e = statusData.engines.find(e => e.name === name);
-    return e && e.gpu && !e.loaded ? e.label : null;
+    return e && e.gpu && !e.loaded && !(mustLoad && e.reads_on_cpu) ? e.label : null;
   } catch { return null; }
 }
 // Choosing a voice loads its engine, so the first reading doesn't wait for it.
@@ -2535,7 +2536,7 @@ async function speak() {
   showStop(true);
   const started = performance.now();
   let done = 0;
-  const cold = await unloadedEngine(selectedVoice());
+  const cold = await unloadedEngine(selectedVoice(), true);
   const tick = setInterval(() => {
     const s = ((performance.now() - started) / 1000).toFixed(1);
     setStatus(done ? t("liveProgress", { n: done, s }) : cold ? t("loadingEngine", { name: cold, s }) : t("generating", { s }), false, true);

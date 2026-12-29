@@ -17,6 +17,7 @@ from worker_common import serve
 
 MODEL, MODEL_REVISION = "tokenaii/Replica-Harf-SY", "e83b1b97da442243191673a649d4208652663c5e"
 ASR_MODEL, ASR_REVISION = "openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"  # as stt.py
+ENDED = re.compile(r"[.!?؟…][\"'»”)\]]*$")
 ARABIC, HEBREW = re.compile("[ء-ي]"), re.compile("[א-ת]")
 
 
@@ -50,7 +51,15 @@ class HarfBackend(OmniVoiceBackend):
             return super()._transcribe(audio, sr)
         return phrases
 
+    @staticmethod
+    def finish(text: str) -> str:
+        """Harf speaks up to the last moment of a text with no final mark, so its last sound was cut in 22
+        of 50 readings. With a full stop: 2 of 50. (More steps don't help; OmniVoice in Hebrew is fine.)"""
+        text = text.rstrip(" \t\n,،;؛:")
+        return text if ENDED.search(text) else text + "."
+
     def synthesize(self, text: str, voice: str, speed: float, steps=16, **options):
+        text = self.finish(text)
         return super().synthesize(text, voice, speed, steps=steps, **options)
 
 

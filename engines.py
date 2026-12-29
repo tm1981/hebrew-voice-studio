@@ -39,6 +39,7 @@ import requests
 import soundfile as sf
 import torch
 
+import gpu
 import hebrew_phonemes
 from niqqud import strip_niqqud
 
@@ -366,6 +367,7 @@ class OnDemand:
     loading_since = None  # time.monotonic() while _load() runs, for the page and the log
     load_error = None     # why the last load failed, until one succeeds
     load_waiting = None   # time.monotonic() while a load waits for the engine to finish other work
+    reads_on_cpu = False  # while unloaded it reads on the CPU instead of loading first
     LOG_EVERY = 30        # seconds between "still loading" lines in the log
     # Set by the server: called with the engine just before it loads, to free GPU memory for it
     # (gpu_room.py). -> None, or a sentence saying it doesn't fit, used if the load then fails.
@@ -1158,17 +1160,21 @@ class KokoroEngine:
         return join_with_pauses(parts, self.sample_rate)
 
 
-class PokkaEngine:
-    """Pokka 1.1 (large, 8-bit): Arabic dialects on the CPU, for when the GPU is full. In a blind test of 6
-    Levantine sentences in a cloned voice 3 sounded like good Levantine and all 6 like the speaker (Replica
-    Harf SY, on the GPU: 5 and 6; Pokka's own "mini": 2 and 5). It reads English too, and has no Hebrew."""
+class PokkaEngine(OnDemand):
+    """Pokka 1.1 (large, 8-bit): Arabic dialects. In a blind test of 6 Levantine sentences in a cloned
+    voice 3 sounded like good Levantine and all 6 like the speaker (Replica Harf SY: 5 and 6; Pokka's own
+    "mini": 2 and 5). It reads English too, and has no Hebrew.
+
+    It reads on an NVIDIA GPU about 10 times faster than on the CPU, in 1.1 GB, so it does that while there
+    is room. "Loaded" means on the GPU: the CPU one (0.7 GB of normal memory) is always there, and reads
+    when the GPU is full, missing or fails."""
 
     name = "pokka"
     label = "Pokka"
     custom_voices = True
     uses_niqqud = False
     native_speed = False
-    arabic_first = no_hebrew = True
+    arabic_first = no_hebrew = reads_on_cpu = True
     sample_rate = 24000
     DIALECTS = {"levantine": "ar-LEV", "standard": "ar-MSA", "egyptian": "ar-EG", "gulf": "ar-GLF", "maghrebi": "ar-MAG"}
     TRIES = 6
@@ -1178,12 +1184,35 @@ class PokkaEngine:
         from pokka import PokkaTTS
 
         print("Loading Pokka (CPU)...")
-        folder = ensure_model("pokka", "pokka/pokka-q8/model.safetensors").parent
-        self.tts = PokkaTTS.from_pretrained(folder, backend="cpu")
-        self.lock = threading.Lock()
+        self.folder = ensure_model("pokka", "pokka/pokka-q8/model.safetensors").parent
+        self.tts = PokkaTTS.from_pretrained(self.folder, backend="cpu")
+        self.gpu_tts = None
+        self.lock = threading.RLock()
         self.voices = {"female": "ar"}  # its one Arabic voice; the others are speakers of other languages
         self.builtin_voices = set(self.voices)
         load_custom_voices(self)
+
+    def _load(self) -> None:
+        from pokka import PokkaTTS
+
+        self.gpu_tts = PokkaTTS.from_pretrained(self.folder, backend="cuda")
+
+    def _unload(self) -> None:
+        self.gpu_tts = None
+
+    def ensure_loaded(self) -> None:
+        """Call with self.lock held. Onto the GPU if there is room (under a second); if not, it stays on the CPU."""
+        if not self.loaded:
+            if not gpu.device().startswith("cuda"):
+                return
+            full = OnDemand.before_load(self) if OnDemand.before_load else None
+            if full:
+                print(f"[load] {self.label}: stays on the CPU. {full}", flush=True)
+                return
+        try:
+            super().ensure_loaded()
+        except Exception:  # logged there, and kept in load_error
+            pass
 
     def add_voice(self, name: str, audio_path: Path) -> None:
         cache = audio_path.with_suffix(".pokka.npy")
@@ -1208,7 +1237,19 @@ class PokkaEngine:
         """The longest a good reading of this text gets: normal ones take 0.07 s per letter, 0.14 for a few words."""
         return 0.8 + 0.1 * len(text)
 
-    def _read(self, text: str, voice, dialect: str, temperature: float, seed: int) -> np.ndarray:
+    def _read(self, text: str, *settings) -> np.ndarray:
+        self.ensure_loaded()
+        if self.loaded:
+            try:
+                return self._generate(self.gpu_tts, text, *settings)
+            except ValueError:  # the text's fault, not the GPU's
+                raise
+            except Exception as e:
+                print(f"[WARN] {self.label}: failed on the GPU ({e}), so it reads on the CPU", flush=True)
+                self.unload()
+        return self._generate(self.tts, text, *settings)
+
+    def _generate(self, tts, text: str, voice, dialect: str, temperature: float, seed: int) -> np.ndarray:
         if re.search("[ء-ي]", text):
             language = {"lang": "ar", "variety": self.DIALECTS[dialect]}
         elif re.search("[א-ת]", text):
@@ -1219,7 +1260,7 @@ class PokkaEngine:
         # into babble ("مرحبا": 3 of 8 readings to the length cap), so a reading too long for its text is made again.
         tries = []
         for i in range(self.TRIES):
-            audio, _ = self.tts.generate(text, voice=voice, temp=temperature, seed=seed + i, **language)
+            audio, _ = tts.generate(text, voice=voice, temp=temperature, seed=seed + i, **language)
             if len(audio) / self.sample_rate <= self.max_seconds(text):
                 return audio
             tries.append(audio)
@@ -1229,6 +1270,7 @@ class PokkaEngine:
         with self.lock:
             parts = [self._read(chunk, self.voices[voice], dialect, temperature, 470 if seed is None else seed)
                      for chunk in split_sentences(text, max_chars=300)]
+            self.last_used = time.monotonic()
         audio = join_with_pauses(parts, self.sample_rate)
         if speed != 1.0:
             from speed import change_speed
@@ -1296,7 +1338,7 @@ class RemoteEngine(OnDemand):
     # QwenTTS-he ends a reading by itself after about 13 s, with or without the fast decode loop.
     # All 24 readings of up to 150 characters finished; at 170 the clone stopped early on both test texts.
     MAX_CHARS = {"qwen": 120}
-    READINGS_VERSIONS = {"voxtream3": 2}  # 2: no pauses inside a year
+    READINGS_VERSIONS = {"voxtream3": 2, "harf": 2}  # no pauses inside a year; no cut endings
 
     def __init__(self, name: str, label: str, env: str, script: str, port: int, startup_timeout: float, info: dict):
         """info: what the worker's /info will say, to list the engine before it loads."""

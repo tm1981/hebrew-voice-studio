@@ -1,7 +1,9 @@
-"""Pokka reads Levantine Arabic on the CPU: each sentence in its language, and never running on.
+"""Pokka reads Levantine Arabic: each sentence in its language, never running on, and on the GPU
+only while there is room for it.
 
 Run from the project folder: python -m unittest discover tests
 """
+import contextlib
 import sys
 import tempfile
 import threading
@@ -36,8 +38,84 @@ class FakePokka:
 
 def engine(*seconds):
     pokka = engines.PokkaEngine.__new__(engines.PokkaEngine)
-    pokka.tts, pokka.lock, pokka.voices = FakePokka(*seconds), threading.Lock(), {"female": "ar"}
+    pokka.tts, pokka.lock, pokka.voices = FakePokka(*seconds), threading.RLock(), {"female": "ar"}
+    pokka.gpu_tts, pokka.folder = None, Path("pokka-q8")
     return pokka
+
+
+def gpu_machine(on_gpu, room=None, available=True):
+    """A machine where loading Pokka on the GPU gives on_gpu (or raises it); room: what
+    before_load says, None when it fits."""
+    def from_pretrained(folder, backend):
+        assert backend == "cuda"
+        if isinstance(on_gpu, Exception):
+            raise on_gpu
+        return on_gpu
+
+    package = types.SimpleNamespace(PokkaTTS=types.SimpleNamespace(from_pretrained=from_pretrained))
+    patches = [mock.patch.dict(sys.modules, {"pokka": package}),
+               mock.patch.object(engines.gpu, "device", return_value="cuda" if available else "cpu"),
+               mock.patch.object(engines.OnDemand, "before_load", staticmethod(lambda _: room))]
+    stack = contextlib.ExitStack()
+    for patch in patches:
+        stack.enter_context(patch)
+    return stack
+
+
+class PokkaGpuTest(unittest.TestCase):
+    TEXT = "كيف الحال اليوم؟"
+
+    def test_reads_on_the_gpu_when_there_is_room(self):
+        pokka, fast = engine(1.0), FakePokka(1.0)
+        with gpu_machine(fast):
+            pokka.synthesize(self.TEXT, "female", 1.0)
+        self.assertEqual((len(fast.calls), len(pokka.tts.calls)), (1, 0))
+        self.assertTrue(pokka.loaded)
+        self.assertGreater(pokka.last_used, 0)
+
+    def test_reads_on_the_cpu_when_the_gpu_is_full(self):
+        pokka, fast = engine(1.0), FakePokka(1.0)
+        with gpu_machine(fast, room="It needs about 1.1 GB of GPU memory and 0.2 GB is free."):
+            pokka.synthesize(self.TEXT, "female", 1.0)
+        self.assertEqual((len(fast.calls), len(pokka.tts.calls)), (0, 1))
+        self.assertFalse(pokka.loaded)
+
+    def test_reads_on_the_cpu_without_an_nvidia_gpu(self):
+        pokka, fast = engine(1.0), FakePokka(1.0)
+        with gpu_machine(fast, available=False):
+            pokka.synthesize(self.TEXT, "female", 1.0)
+        self.assertEqual((len(fast.calls), len(pokka.tts.calls)), (0, 1))
+
+    def test_reads_on_the_cpu_when_the_gpu_load_fails(self):
+        pokka = engine(1.0)
+        with gpu_machine(RuntimeError("no CUDA")):
+            audio = pokka.synthesize(self.TEXT, "female", 1.0)
+        self.assertEqual((len(pokka.tts.calls), len(audio)), (1, RATE))
+
+    def test_a_reading_that_fails_on_the_gpu_is_made_on_the_cpu(self):
+        """Another program can fill the memory after Pokka loaded."""
+        pokka, fast = engine(1.0), FakePokka(1.0)
+        fast.generate = mock.Mock(side_effect=RuntimeError("out of memory"))
+        with gpu_machine(fast):
+            audio = pokka.synthesize(self.TEXT, "female", 1.0)
+        self.assertEqual((len(pokka.tts.calls), len(audio)), (1, RATE))
+        self.assertFalse(pokka.loaded)
+
+    def test_unloading_leaves_the_cpu_one(self):
+        pokka = engine(1.0)
+        with gpu_machine(FakePokka(1.0)):
+            pokka.synthesize(self.TEXT, "female", 1.0)
+        self.assertTrue(pokka.unload())
+        self.assertIsNone(pokka.gpu_tts)
+        with gpu_machine(FakePokka(1.0), room="full"):
+            pokka.synthesize(self.TEXT, "female", 1.0)
+        self.assertEqual(len(pokka.tts.calls), 1)
+
+    def test_hebrew_is_refused_without_trying_the_cpu(self):
+        pokka = engine(1.0)
+        with gpu_machine(FakePokka(1.0)), self.assertRaisesRegex(ValueError, "Hebrew"):
+            pokka.synthesize("שלום לכולם", "female", 1.0)
+        self.assertTrue(pokka.loaded)
 
 
 class PokkaTest(unittest.TestCase):
