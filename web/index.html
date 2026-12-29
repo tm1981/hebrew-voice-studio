@@ -456,6 +456,7 @@
           <p class="hint" id="oneLanguageHint" data-i18n="oneLanguageHint" hidden></p>
           <p class="hint" id="englishOnlyHint" data-i18n="englishOnlyHint" hidden></p>
           <p class="hint" id="noHebrewHint" data-i18n="noHebrewHint" hidden></p>
+          <p class="hint" id="arabicFirstHint" data-i18n="arabicFirstHint" hidden></p>
           <p class="hint" id="arabicHint" data-i18n="arabicHint" hidden></p>
         </div>
         <div class="field">
@@ -858,13 +859,14 @@ const STR = {
     voicesHelp: "The built-in voices of every engine, plus voices you add. A voice you add is cloned by every engine that can clone.",
     builtin: "Built-in", custom: "Your voice", use: "Use", inUse: "Selected", fast: "fast", needsRecording: "add a recorded voice to use it", hebrewOnly: "Hebrew only", hebrewOnlyHint: "This engine reads Hebrew only: English words in the text will come out wrong.",
     oneLanguage: "Hebrew or English", oneLanguageHint: "Each sentence should be all Hebrew or all English: English words inside a Hebrew sentence will come out wrong. The first English sentence downloads a second model and takes longer.",
-    arabicHint: "This text has Arabic, which only Chatterbox has been tested with.", noHebrew: "English only", noHebrewHint: "Reads English only: Hebrew text comes out as nonsense. A recording of a Hebrew speaker still works as the voice. The first reading with a recorded voice takes longer, while Whisper writes down its words.",
+    arabicHint: "This text has Arabic. Replica Harf SY (Levantine), Chatterbox and VoXtream3 read it; the other engines haven't been tested with it.",
+    arabicFirst: "Levantine Arabic", arabicFirstHint: "Made for Levantine Arabic. It reads English too, but Hebrew text often comes out wrong. A recording in Hebrew works as the voice; one in Arabic may sound more natural.", noHebrew: "English only", noHebrewHint: "Reads English only: Hebrew text comes out as nonsense. A recording of a Hebrew speaker still works as the voice. The first reading with a recorded voice takes longer, while Whisper writes down its words.",
     englishOnly: "English first", englishOnlyHint: "Made for English. It reads Hebrew with an English accent and sometimes drops or adds words; 7B with a recording of a Hebrew speaker does this best. Don't add niqqud. Its first reading loads the model, which takes a minute or more.",
     deleteVoiceConfirm: "Delete the voice “{name}” from all engines?", voiceDeleted: "The voice “{name}” was deleted.",
     cantDelete: "Couldn't delete the voice.", deleteVoice: "Delete the voice {name}", voiceCount: "{n} voices",
     editVoice: "Edit the voice {name}", downloadVoice: "Download the recordings of {name}", editTitle: "Edit a voice",
     previewVoice: "Hear {name}", previewing: "Reading a sample with {name}…",
-    previewText: "שלום, ככה נשמע הקול הזה כשהוא מקריא טקסט.", previewTextEnglish: "Hello, this is how this voice sounds when it reads.",
+    previewText: "שלום, ככה נשמע הקול הזה כשהוא מקריא טקסט.", previewTextEnglish: "Hello, this is how this voice sounds when it reads.", previewTextArabic: "مرحبا، هيك بيكون الصوت لما يقرا نص.",
     editHelp: "The voice's saved recordings. Add, trim or remove recordings, then save: the voice is rebuilt from the recordings here, in every engine.",
     newVoice: "Add a new voice instead", loadingVoice: "Loading “{name}”…", cantLoadVoice: "Couldn't load the recordings of “{name}”.",
     heard: "Heard: {text}", heardNothing: "No speech heard.",
@@ -1075,13 +1077,14 @@ const STR = {
     voicesHelp: "הקולות המובנים של כל מנוע, וגם קולות שהוספתם. קול שתוסיפו ישובט בכל מנוע שיודע לשבט קול.",
     builtin: "מובנה", custom: "קול שלך", use: "בחירה", inUse: "נבחר", fast: "מהיר", needsRecording: "צריך להוסיף קול מוקלט", hebrewOnly: "עברית בלבד", hebrewOnlyHint: "המנוע הזה קורא עברית בלבד: מילים באנגלית בטקסט ייצאו משובשות.",
     oneLanguage: "עברית או אנגלית", oneLanguageHint: "כל משפט צריך להיות כולו בעברית או כולו באנגלית: מילים באנגלית בתוך משפט בעברית ייצאו משובשות. המשפט הראשון באנגלית מוריד מודל נוסף ולוקח יותר זמן.",
-    arabicHint: "בטקסט יש ערבית, שנבדקה רק עם Chatterbox.", noHebrew: "אנגלית בלבד", noHebrewHint: "קורא אנגלית בלבד: טקסט בעברית יוצא חסר פשר. הקלטה של דובר עברית עדיין עובדת כקול. ההקראה הראשונה עם קול מוקלט לוקחת יותר זמן, כי Whisper כותב את המילים שלו.",
+    arabicHint: "בטקסט יש ערבית. Replica Harf SY (לבנטינית), Chatterbox ו־VoXtream3 קוראים אותה; שאר המנועים לא נבדקו איתה.",
+    arabicFirst: "ערבית לבנטינית", arabicFirstHint: "נבנה לערבית לבנטינית. הוא קורא גם אנגלית, אבל טקסט בעברית יוצא הרבה פעמים שגוי. הקלטה בעברית עובדת כקול; הקלטה בערבית עשויה להישמע טבעית יותר.", noHebrew: "אנגלית בלבד", noHebrewHint: "קורא אנגלית בלבד: טקסט בעברית יוצא חסר פשר. הקלטה של דובר עברית עדיין עובדת כקול. ההקראה הראשונה עם קול מוקלט לוקחת יותר זמן, כי Whisper כותב את המילים שלו.",
     englishOnly: "בעיקר אנגלית", englishOnlyHint: "נבנה לאנגלית. הוא קורא עברית במבטא אנגלי ולפעמים משמיט או מוסיף מילים; הכי טוב עם 7B והקלטה של דובר עברית. בלי ניקוד. ההקראה הראשונה טוענת את המודל, וזה לוקח דקה או יותר.",
     deleteVoiceConfirm: "למחוק את הקול \"{name}\" מכל המנועים?", voiceDeleted: "הקול \"{name}\" נמחק.",
     cantDelete: "לא ניתן למחוק את הקול.", deleteVoice: "מחיקת הקול {name}", voiceCount: "{n} קולות",
     editVoice: "עריכת הקול {name}", downloadVoice: "הורדת ההקלטות של {name}", editTitle: "עריכת קול",
     previewVoice: "השמעת {name}", previewing: "מקריא דוגמה עם {name}…",
-    previewText: "שלום, ככה נשמע הקול הזה כשהוא מקריא טקסט.", previewTextEnglish: "Hello, this is how this voice sounds when it reads.",
+    previewText: "שלום, ככה נשמע הקול הזה כשהוא מקריא טקסט.", previewTextEnglish: "Hello, this is how this voice sounds when it reads.", previewTextArabic: "مرحبا، هيك بيكون الصوت لما يقرا نص.",
     editHelp: "ההקלטות השמורות של הקול. אפשר להוסיף, לקצר או למחוק הקלטות ואז לשמור: הקול נבנה מחדש מההקלטות שכאן, בכל המנועים.",
     newVoice: "הוספת קול חדש במקום", loadingVoice: "טוען את \"{name}\"…", cantLoadVoice: "לא ניתן לטעון את ההקלטות של \"{name}\".",
     heard: "נשמע: {text}", heardNothing: "לא נשמע דיבור.",
@@ -1928,6 +1931,7 @@ const engineLabel = (v) => FAST_ENGINES.has(v.engine) ? `${v.engine_label} (${t(
   : v.hebrew_only ? `${v.engine_label} (${t("hebrewOnly")})`
   : v.one_language ? `${v.engine_label} (${t("oneLanguage")})`
   : v.english_only ? `${v.engine_label} (${t("englishOnly")})`
+  : v.arabic_first ? `${v.engine_label} (${t("arabicFirst")})`
   : v.no_hebrew ? `${v.engine_label} (${t("noHebrew")})` : (v.engine_label || v.engine);
 const engines = () => [...new Set(voices.map(v => v.engine))];
 // Engines that read only with recorded voices (ZONOS3-Mini, and Higgs and F5 without presets) have
@@ -1990,7 +1994,7 @@ api("/engines/info").then(r => r.json()).then(d => { engineInfo = d; renderEngin
 
 function updateArabicHint() {
   $("stressMark").hidden = !selectedVoice().reads_stress || textEl.hidden;
-  $("arabicHint").hidden = selectedVoice().engine === "chatterbox" || !/[ء-ي]/.test(textEl.value);
+  $("arabicHint").hidden = ["chatterbox", "voxtream3", "harf"].includes(selectedVoice().engine) || !/[ء-ي]/.test(textEl.value);
 }
 
 function onVoiceChange() {
@@ -2001,6 +2005,7 @@ function onVoiceChange() {
   $("oneLanguageHint").hidden = !v.one_language;
   $("englishOnlyHint").hidden = !v.english_only;
   $("noHebrewHint").hidden = !v.no_hebrew;
+  $("arabicFirstHint").hidden = !v.arabic_first;
   updateArabicHint();
   renderEngineInfo();
   renderEngineOptions();
@@ -2071,7 +2076,7 @@ function showPreviewPlaying(button, playing) {
   button.querySelector("use").setAttribute("href", playing ? "#i-pause" : "#i-play");
 }
 function previewVoice(v, button) {
-  return playSample(t(v.english_only ? "previewTextEnglish" : "previewText"), v.id, button, t("previewing", { name: voiceLabel(v) }));
+  return playSample(t(v.arabic_first ? "previewTextArabic" : v.english_only ? "previewTextEnglish" : "previewText"), v.id, button, t("previewing", { name: voiceLabel(v) }));
 }
 // Reads a short text with one voice and plays it; the voice and dictionary play buttons use it.
 async function playSample(text, voiceId, button, status) {

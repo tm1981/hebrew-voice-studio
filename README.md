@@ -31,11 +31,13 @@ a cloud service.
 | **ZONOS3-Mini** (Zyphra, 800M) | GPU, **Docker image or Mac** (its C++ server is built there, or [on the Mac](#macos-apple-silicon)) | none: recorded voices only | yes | Reads Hebrew well with a voice recorded in Hebrew (1 of 30 test readings had words added or dropped); its own English voices babble in Hebrew, so they aren't offered. The model often stops a moment before the last sound has died away; such a reading is made again with the same seed and the end held off a little (a small patch to its server, `tools/zonos3-min-frames.patch`), which fixed all 15 of 24 test readings that needed it. About 7x real time on an RTX 5090 before that fix, which makes about 6 in 10 readings twice (on a Mac it went from 17x to 10x). 3.4 GB of GPU memory, 44 kHz. |
 | **voxtream2-he** (flowty1, 0.5B) | GPU, **Docker image only** (env `voxtream`) | none: recorded voices only | yes | A Hebrew fine-tune of the streaming model Voxtream 2. About 4x real time, 2.5 GB. Its own page says the output is not always stable; the recording is cleaned first (Sidon), which removed the errors and the background sound in testing. |
 | **VoXtream3** (KTH) | GPU, worker process (env `voxtream3`) | none: recorded voices only | yes | The successor of the model under voxtream2-he, with 80 languages; the app sends it Hebrew, English and Arabic. It copies the recording's noise too, so the recording is cleaned first (**Clean the recording first**, in Advanced). 6 of 138 test readings had words added or dropped. About 8x real time, 2.5 GB, 24 kHz. Ignores typed niqqud. Non-commercial license. |
+| **Replica Harf SY** (OmniVoice trained further) | GPU, worker process (env `omnivoice`) | female, male | yes | **Levantine Arabic first.** Best of four in a blind test of Levantine sentences. Reads English; Hebrew often comes out wrong. About 3 to 4 GB of GPU memory, 6.3 GB for a moment when a new recorded voice is prepared. Non-commercial license. |
 | **Zonos-Hebrew** | GPU, Docker on another machine | default | yes | Optional, off by default. Hebrew only; has emotions. |
 
 Chatterbox and VoXtream3 also read Arabic. They find Arabic by themselves in each sentence, so there's nothing to
 choose, and Hebrew, English and Arabic sentences can share one text. Numbers, dates, times
-and phone numbers in Arabic sentences become Arabic words. The other engines haven't been tested with Arabic.
+and phone numbers in Arabic sentences become Arabic words. Replica Harf SY is made for Levantine Arabic and is
+the best one for it. The other engines haven't been tested with Arabic.
 
 English words inside Hebrew text, and English-only text, are read by every engine except
 Zonos, which reads Hebrew only, and F5-TTS, which reads a sentence in Hebrew or in English but
@@ -64,6 +66,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 | `kokoro` | Kokoro Hebrew |
 | `chatterbox` | Chatterbox Multilingual |
 | `omnivoice` | OmniVoice |
+| `harf` | Replica Harf SY |
 | `higgs` | Higgs Audio v3 |
 | `qwen` | QwenTTS-he |
 | `magpie` | Magpie-TTS Hebrew |
@@ -150,7 +153,8 @@ pip install --no-deps -r requirements\omnivoice.lock.txt
 ```
 
 The server finds the env by name and starts `workers\omnivoice_worker.py` in it. Without
-this env OmniVoice is skipped. VibeVoice runs in the same env (`workers\vibevoice_worker.py`),
+this env OmniVoice is skipped. Replica Harf SY (`workers\harf_worker.py`, a 2.4 GB download) and
+VibeVoice run in the same env (`workers\vibevoice_worker.py`),
 so this env also gives you VibeVoice 1.5B and 7B; their models (5.4 and 18.7 GB) download on
 their first reading.
 
@@ -691,6 +695,7 @@ consent of the person whose voice it is.
 | ZONOS3-Mini | `Zyphra/ZONOS3-Mini` (the quantized GGUF files), run by its own C++/ggml server | Apache 2.0 | [model](https://huggingface.co/Zyphra/ZONOS3-Mini) · [code](https://github.com/Zyphra/ZONOS3-Mini) |
 | voxtream2-he | Hebrew fine-tune `flowty1/voxtream2-he` of `herimor/voxtream2`, with the Mimi codec, the ReDimNet speaker encoder and the Sidon speech enhancer | **GPL-3.0** (the parts keep their own licenses) | [model](https://huggingface.co/flowty1/voxtream2-he) · [code](https://github.com/flowtyone/voxtream2-he) |
 | VoXtream3 | `herimor/voxtream3`, by KTH, with the Mimi codec, the ReDimNet2 speaker encoder, RenikudPlus (Hebrew phonemes), CATT (Arabic vowel marks) and Sidon (cleans the voice's recording) | **CC BY-NC 4.0** (non-commercial; the parts keep their own licenses) | [model](https://huggingface.co/herimor/voxtream3) · [code](https://github.com/herimor/voxtream) |
+| Replica Harf SY | `tokenaii/Replica-Harf-SY` (its license calls it Replica Tashkeel SY), by TokenAI, OmniVoice trained further on Levantine Arabic | **Non-commercial** (see the model page) | [model](https://huggingface.co/tokenaii/Replica-Harf-SY) |
 | Zonos (optional) | Zonos-Hebrew (`notmax123/Zonos-Hebrew`), built on Zyphra's Zonos | **CC BY-NC 4.0** (non-commercial) | [model](https://huggingface.co/notmax123/Zonos-Hebrew) · [code](https://github.com/maxmelichov/Zonos-Hebrew) |
 | Speech-to-text | Hebrew fine-tune `ivrit-ai/whisper-large-v3-turbo` of OpenAI's Whisper large-v3-turbo | Apache 2.0 | [model](https://huggingface.co/ivrit-ai/whisper-large-v3-turbo) |
 | Speech detection | Silero VAD | MIT | [code](https://github.com/snakers4/silero-vad) |

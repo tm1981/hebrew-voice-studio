@@ -43,27 +43,54 @@ DTYPE = torch.float16  # float32 on mps: the same readings, the same misreads, 1
 ASR_DTYPE = torch.float16 if DEVICE.startswith("cuda") else torch.float32
 
 
+def hear(audio, sr: int, model: str, revision: str, language: str | None) -> list[tuple[float, float, str]]:
+    """Whisper's phrases as (start, end, text); loaded for this and freed after. language None: detected."""
+    import gc
+
+    from transformers import pipeline
+
+    asr = pipeline("automatic-speech-recognition", model, revision=revision, dtype=ASR_DTYPE, device=DEVICE)
+    out = asr({"raw": audio, "sampling_rate": sr}, return_timestamps=True,
+              generate_kwargs={"language": language, "task": "transcribe"})
+    del asr
+    gc.collect()
+    gpu.empty_cache()
+    duration = len(audio) / sr
+    return [(c["timestamp"][0], c["timestamp"][1] or duration, c["text"].strip())
+            for c in out["chunks"] if c["text"].strip()]
+
+
 class OmniVoiceBackend:
     sample_rate = 24000
     native_speed = True
     custom_voices = True
+    # What another model on the same code changes (see harf_worker.py)
+    designed = DESIGNED_VOICES
+    cache_suffix = ".omnivoice.pt"
+    warm_up = "שלום, מה שלומך היום?"
 
     def __init__(self):
         self.voices: dict = {}
-        self.builtin_voices = set(DESIGNED_VOICES)
+        self.builtin_voices = set(self.designed)
 
     def load(self):
+        self.model = self._load_model()
+        self.voices.update(self.designed)
+        self.synthesize(self.warm_up, "female", 1.0)
+
+    def _load_model(self):
         from omnivoice import OmniVoice
 
         print("Loading OmniVoice...", flush=True)
-        self.model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", revision=MODEL_REVISION, device_map=DEVICE, dtype=DTYPE)
-        self.voices.update(DESIGNED_VOICES)
-        self.synthesize("שלום, מה שלומך היום?", "female", 1.0)  # warm-up
+        return OmniVoice.from_pretrained("k2-fsa/OmniVoice", revision=MODEL_REVISION, device_map=DEVICE, dtype=DTYPE)
+
+    def language(self, text: str) -> str:
+        return "he"
 
     def add_voice(self, name: str, path: Path):
         from omnivoice.models.omnivoice import VoiceClonePrompt
 
-        cache = path.with_suffix(".omnivoice.pt")
+        cache = path.with_suffix(self.cache_suffix)
         data = None
         if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
             data = torch.load(cache, map_location=DEVICE, weights_only=True)
@@ -73,6 +100,7 @@ class OmniVoiceBackend:
             prompt = self._clone_prompt(path)
             data = {"ref_audio_tokens": prompt.ref_audio_tokens, "ref_text": prompt.ref_text, "ref_rms": prompt.ref_rms}
             torch.save({**data, "version": PROMPT_VERSION}, cache)
+            gpu.empty_cache()  # encoding the recording leaves 3.6 GB reserved
         prompt = VoiceClonePrompt(**data)
         prompt.ref_rms = max(prompt.ref_rms, MIN_REF_RMS)
         self.voices[name] = prompt
@@ -91,23 +119,8 @@ class OmniVoiceBackend:
         # with ref_text given, OmniVoice doesn't cut the audio again, so the two stay matched
         return self.model.create_voice_clone_prompt((torch.from_numpy(wav[:, :end]), sr), ref_text=text)
 
-    @staticmethod
-    def _transcribe(audio, sr: int) -> list[tuple[float, float, str]]:
-        """Hebrew Whisper's phrases as (start, end, text); loaded for this and freed after."""
-        import gc
-
-        from transformers import pipeline
-
-        asr = pipeline("automatic-speech-recognition", ASR_MODEL, revision=ASR_REVISION,
-                       dtype=ASR_DTYPE, device=DEVICE)
-        out = asr({"raw": audio, "sampling_rate": sr}, return_timestamps=True,
-                  generate_kwargs={"language": "he", "task": "transcribe"})
-        del asr
-        gc.collect()
-        gpu.empty_cache()
-        duration = len(audio) / sr
-        return [(c["timestamp"][0], c["timestamp"][1] or duration, c["text"].strip())
-                for c in out["chunks"] if c["text"].strip()]
+    def _transcribe(self, audio, sr: int) -> list[tuple[float, float, str]]:
+        return hear(audio, sr, ASR_MODEL, ASR_REVISION, "he")
 
     def remove_voice(self, name: str):
         self.voices.pop(name, None)
@@ -117,11 +130,11 @@ class OmniVoiceBackend:
         from omnivoice.models.omnivoice import OmniVoiceGenerationConfig
 
         entry = self.voices[voice]
-        kwargs = {"text": text, "language": "he", "speed": speed,
+        kwargs = {"text": text, "language": self.language(text), "speed": speed,
                   "generation_config": OmniVoiceGenerationConfig(num_step=steps, guidance_scale=guidance, denoise=denoise,
                                                                  postprocess_output=postprocess)}
         design = [w for w in (design_age, design_pitch, design_accent) if w] + (["whisper"] if design_whisper else [])
-        if voice in DESIGNED_VOICES:
+        if voice in self.designed:
             instruct, voice_seed = entry
             # extra design words replace the voice's own pitch word (one per category)
             words = [w for w in instruct.split(", ") if not (design_pitch and w.endswith("pitch"))]
@@ -138,7 +151,7 @@ class OmniVoiceBackend:
         except ValueError:
             # Very short text (one word) can get a zero-length duration estimate; give it a floor.
             audio = self.model.generate(**kwargs, duration=max(1.0, 0.09 * len(text)))[0]
-        return audio if voice in DESIGNED_VOICES else self._level(audio)
+        return audio if voice in self.designed else self._level(audio)
 
     @staticmethod
     def _level(audio):

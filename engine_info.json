@@ -43,11 +43,22 @@
     "tested": {"en": "Has controls for expression and how closely it follows the voice. Stops by itself after the last word: extra words at the end went from 21 to 5 of 132 readings with the built-in voice, and none of 132 with a clone.", "he": "יש בו שליטה בהבעה ובקרבה לקול. עוצר לבד אחרי המילה האחרונה: מילים עודפות בסוף ירדו מ־21 ל־5 מתוך 132 הקראות בקול המובנה, ואף לא אחת מתוך 132 עם קול משובט."},
     "yours": {"en": "Very good in Hebrew and English. Your main model for now.", "he": "טוב מאוד בעברית ובאנגלית. המודל הראשי שלך כרגע."}
   },
+  "harf": {
+    "hebrew": {"en": "Unreliable: one of two test sentences came out as nonsense", "he": "לא אמינה: אחד משני משפטי מבחן יצא חסר פשר"},
+    "english": {"en": "Reads it", "he": "קורא"},
+    "arabic": {"en": "Made for Levantine and Syrian. Whisper heard about 84% of words, but it is less reliable with dialect.", "he": "נבנה ללבנטינית ולסורית. Whisper שמע כ־84% מהמילים, אבל הוא פחות אמין בניבים."},
+    "clone": {"en": "Yes", "he": "כן"},
+    "speed": {"en": "About 10× real time", "he": "בערך פי 10 מזמן אמת"},
+    "memory": {"en": "About 3 to 4 GB; about 6.3 GB for a moment when a new recorded voice is prepared", "he": "בערך 3 עד 4 GB; לרגע בערך 6.3 GB כשמכינים קול מוקלט חדש"},
+    "gpu_gb": 6.3,
+    "tested": {"en": "Blind test of 6 Levantine sentences in a recorded voice: 5 sounded like good Levantine and all 6 like the speaker.", "he": "מבחן עיוור של 6 משפטים בלבנטינית בקול מוקלט: 5 נשמעו כמו לבנטינית טובה וכל ה־6 כמו הדובר."},
+    "yours": {"en": "Your favorite for Levantine Arabic.", "he": "המועדף שלך לערבית לבנטינית."}
+  },
   "omnivoice": {
     "hebrew": {"en": "Fair", "he": "בינונית"},
     "english": {"en": "Reads it", "he": "קורא"},
     "clone": {"en": "Good", "he": "טוב"},
-    "memory": {"en": "About 5.4 GB", "he": "בערך 5.4 GB"},
+    "memory": {"en": "About 3 GB; about 6 GB for a moment when a new recorded voice is prepared", "he": "בערך 3 GB; לרגע בערך 6 GB כשמכינים קול מוקלט חדש"},
     "gpu_gb": 5.4,
     "tested": {"en": "Fewer than 16 steps cut the endings of sentences.", "he": "פחות מ־16 צעדים חותך סופי משפטים."},
     "yours": {"en": "Fair overall, kept for its cloning.", "he": "בינוני בסך הכול, נשאר בגלל השיבוט."}

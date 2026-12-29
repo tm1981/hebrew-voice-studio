@@ -590,6 +590,7 @@ def list_voices():
             "one_language": getattr(e, "one_language", False),  # Hebrew or English, not both in a sentence
             "english_only": getattr(e, "english_only", False),  # Hebrew in the text is accented and less exact
             "no_hebrew": getattr(e, "no_hebrew", False),  # Hebrew in the text comes out as nonsense
+            "arabic_first": getattr(e, "arabic_first", False),  # made for Arabic, Hebrew often comes out wrong
             "reads_stress": getattr(e, "reads_stress", False),  # U+05AB on a letter sets the word's stress
         }
         for e in engines.values()
