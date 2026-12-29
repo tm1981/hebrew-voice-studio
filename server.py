@@ -50,6 +50,7 @@ Endpoints:
     GET    /status                                       -> engines, GPU, library, jobs
     GET    /engines/info                                 -> what each engine can do, from tests (engine_info.json)
     GET    /gpu/memory                                   -> used and total GPU memory, or null without a GPU
+    GET    /settings/auto  /  PUT /settings/auto {"arabic": "harf"} -> the engine for each language in "auto/..." voices
     GET    /settings/zonos  /  PUT /settings/zonos {"url"} -> connect to / drop Zonos-Hebrew (saved in settings.json)
     POST   /engines/{name}/unload, /engines/{name}/load  -> free / take a GPU engine's memory (it also
                                                             loads by itself on its next request)
@@ -137,7 +138,8 @@ from engines import (
 from documents import MAX_DOCUMENT_CHARS, Jobs, extract_text, split_chapters, zip_chapters
 from engines import check_recording
 from library import SENTENCE_GAP, Library, MemoryCache, cache_key, to_rate
-from script import LINE_PAUSE, detect_speakers, line_pieces, parse, word_map
+from auto_voice import AutoEngine
+from script import LINE_PAUSE, PARAGRAPH_PAUSE, detect_speakers, line_pieces, parse, word_map
 from stt import BUILTIN_MODELS, DEFAULT_MODEL as DEFAULT_STT_MODEL, SpeechToText, decode_audio
 from text_prep import Dictionary, prepare, prepare_for
 
@@ -255,6 +257,9 @@ def load_settings() -> dict:
 # Zonos address: --zonos-url, else the one saved from the web UI, else ZONOS_URL; empty = off.
 zonos_url = args.zonos_url if args.zonos_url is not None else load_settings().get("zonos_url", os.environ.get("ZONOS_URL", ""))
 engines = load_engines(DEVICE, args.port, zonos_url)
+auto = AutoEngine(engines, load_settings().get("auto_engines", {}))
+if auto.available():  # Hebrew and Arabic engines are both there
+    engines["auto"] = auto
 # Speech-to-text model: --stt-model, else the one picked in Settings, else STT_MODEL; "off" in
 # --stt-model or STT_MODEL turns speech-to-text off.
 stt_requested = (args.stt_model if args.stt_model is not None else os.environ.get("STT_MODEL", DEFAULT_STT_MODEL)).strip()
@@ -270,7 +275,8 @@ else:
 
 def gpu_parts() -> dict:
     """The engines plus speech-to-text: everything that can be loaded, unloaded and kept loaded."""
-    return {**engines, "stt": stt} if stt else engines
+    parts = {name: engine for name, engine in engines.items() if engine is not auto}
+    return {**parts, "stt": stt} if stt else parts
 zonos_state = {"url": zonos_url, "error": "Couldn't connect at startup." if zonos_url and "zonos" not in engines else None}
 atexit.register(stop_workers, engines)
 app = FastAPI(title="Hebrew TTS")
@@ -358,7 +364,8 @@ class TTSRequest(BaseModel):
         left at their defaults are left out, so readings made before they existed keep their
         cache keys."""
         out = self.model_dump(exclude={"text", "format", "use_cache"})
-        out["options"] = options_to_save(self.options, option_specs(self.voice, *self.speakers.values()))
+        out["options"] = options_to_save(self.options, option_specs(
+            self.voice, *self.speakers.values(), auto_options=self.options.get("auto")))
         if not out["options"]:
             out.pop("options")
         if self.sentence_pause == SENTENCE_GAP:
@@ -376,9 +383,11 @@ class TTSRequest(BaseModel):
         return clean_options(specs, {**{k: v for k, v in legacy.items() if engine.name in ("chatterbox", "zonos")}, **given})
 
 
-def option_specs(*voice_ids: str) -> dict[str, list[dict]]:
+def option_specs(*voice_ids: str, auto_options: dict | None = None) -> dict[str, list[dict]]:
     """{engine: its settings} for the engines of these voices."""
     names = {voice_id.rpartition("/")[0] or "chatterbox" for voice_id in voice_ids}
+    if "auto" in names and "auto" in engines:
+        names |= auto.engines_used(auto_options)
     return {name: getattr(engines[name], "option_specs", []) for name in names if name in engines}
 
 
@@ -451,17 +460,44 @@ def encode(audio: np.ndarray, sample_rate: int, fmt: str) -> bytes:
 MEDIA_TYPES = {"wav": "audio/wav", "mp3": "audio/mpeg", "flac": "audio/flac", "opus": "audio/ogg", "pcm": "audio/pcm"}
 
 
+# Where a sentence is cut because its language changes: shorter than between sentences
+INSIDE_PAUSE = 0.05
+
+
+def segments(req: TTSRequest) -> list[tuple]:
+    """The text in order: ("pause", seconds) | ("speech", voice_id, text, joint). An auto voice is
+    already the voice of the engine that reads each part. joint, to the part before it: "turn" (another
+    voice was asked for), or for an auto voice "inside" a sentence, "sentence", "line" or "paragraph"."""
+    out, last = [], None
+    for seg in parse(req.text, req.voice, req.dialogue, req.speakers):
+        if seg[0] == "pause":
+            out.append(seg)
+            continue
+        engine, name = resolve_voice(seg[1])  # 400 now for an unknown voice, not halfway through
+        if engine is not auto:
+            out.append((*seg, "turn"))
+            continue
+        parts, last = auto.route(seg[2], req.options.get("auto"), last)
+        for part_engine, text, joint in parts:
+            voice_id = auto.voice_in(part_engine, name)
+            resolve_voice(voice_id)
+            out.append(("speech", voice_id, text, joint or "turn"))
+    return out
+
+
 def plan(req: TTSRequest) -> list[tuple]:
     """The reading as [("speech", voice_id, sentence) | ("pause", seconds)]: dialogue and
     pause markers resolved, dictionary and normalization applied, split into sentences."""
     items = []
-    for seg in parse(req.text, req.voice, req.dialogue, req.speakers):
+    joints = {"turn": req.sentence_pause + LINE_PAUSE, "line": req.sentence_pause + LINE_PAUSE,
+              "paragraph": req.sentence_pause + PARAGRAPH_PAUSE, "inside": INSIDE_PAUSE}
+    for seg in segments(req):
         if seg[0] == "pause":
             items.append(seg)
             continue
-        engine, _ = resolve_voice(seg[1])  # 400 now for an unknown voice, not halfway through
-        if items and items[-1][0] == "speech":  # the next speaker: a new line
-            items.append(("pause", round(req.sentence_pause + LINE_PAUSE, 2)))
+        engine, _ = resolve_voice(seg[1])
+        if items and items[-1][0] == "speech" and seg[3] in joints:  # the next speaker: a new line
+            items.append(("pause", round(joints[seg[3]], 2)))
         for piece, extra in line_pieces(prepare_for(engine, seg[2], dictionary, req.normalize)):
             items += [("speech", seg[1], s) for s in split_sentences(piece)]
             if extra:
@@ -522,7 +558,7 @@ def readalong(req: TTSRequest, items: list[tuple]) -> list[list]:
     don't add up to its words (a word cut at max_chars) is shown without marking."""
     out, speech = [], [k for k, item in enumerate(items) if item[0] == "speech"]
     taken = 0
-    for seg in parse(req.text, req.voice, req.dialogue, req.speakers):
+    for seg in segments(req):
         if seg[0] == "pause":
             continue
         spoken = prepare_for(resolve_voice(seg[1])[0], seg[2], dictionary, req.normalize).split()
@@ -532,7 +568,7 @@ def readalong(req: TTSRequest, items: list[tuple]) -> list[list]:
             taken += 1
             owners += [[k, w] for w in range(len(items[k][2].split()))]
         if out:
-            out.append(["\n", None, None])
+            out.append([" " if seg[3] in ("inside", "sentence") else "\n", None, None])
         if len(owners) != len(spoken):
             out.append([seg[2], None, None])
             continue
@@ -1201,6 +1237,29 @@ def auto_unload_loop() -> None:
 threading.Thread(target=auto_unload_loop, daemon=True, name="auto-unload").start()
 
 
+# --- Auto voices: which engine reads each language, for every client
+
+@app.get("/settings/auto")
+def auto_settings():
+    """{"chosen": {language: engine}, "choices": {language: [engine]}}; English "same": as the sentence before it."""
+    return {"available": "auto" in engines, "chosen": auto.chosen() if "auto" in engines else {}, "choices": auto.able()}
+
+
+@app.put("/settings/auto")
+def auto_settings_set(body: dict[str, str]):
+    """{"arabic": "harf"} changes one language and leaves the others; "" goes back to the default."""
+    if "auto" not in engines:
+        raise HTTPException(404, "Auto needs an engine for Hebrew and one for Arabic.")
+    for language, choices in auto.able().items():
+        if body.get(language) and body[language] not in choices:
+            raise HTTPException(400, f"For {language}, choose one of: {', '.join(choices)}")
+    if unknown := set(body) - set(auto.able()):
+        raise HTTPException(400, f"No such language: {', '.join(sorted(unknown))}")
+    auto.saved = {k: v for k, v in {**auto.saved, **body}.items() if v}
+    save_settings(auto_engines=auto.saved)
+    return auto_settings()
+
+
 # --- Old readings: every reading is saved, so the library only grows. With "keep_days" set,
 # unpinned readings older than that are deleted, now and every hour. 0 keeps everything (the default).
 
@@ -1361,7 +1420,7 @@ def restore_upload(file: UploadFile = File(...)):
             "api_key_changed": key_changed, "skipped": result["skipped"], "errors": errors}
 
 
-RESTORABLE_SETTINGS = {"zonos_url", "auto_unload_minutes", "keep_loaded", "openai_voices", "default_voice", "stt_words",
+RESTORABLE_SETTINGS = {"auto_engines", "zonos_url", "auto_unload_minutes", "keep_loaded", "openai_voices", "default_voice", "stt_words",
                        "stt_model", "stt_remote_host", "stt_remote_port"}
 
 
@@ -1377,6 +1436,8 @@ def apply_settings(values: dict) -> None:
         keep_loaded.clear()
         keep_loaded.update(n for n in values["keep_loaded"] if isinstance(gpu_parts().get(n), OnDemand))
         preload_kept_engines()
+    if isinstance(values.get("auto_engines"), dict):
+        auto.saved = values["auto_engines"]
     url = values.get("zonos_url")
     if isinstance(url, str) and args.zonos_url is None and url != zonos_state["url"]:
         try:

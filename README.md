@@ -54,6 +54,17 @@ nonsense.
 Every engine is optional at runtime: one that fails to load is skipped, and the server
 runs with the rest.
 
+### Auto: Hebrew, Arabic and English in one voice
+
+Choose the engine **Auto** and one of your recorded voices, and each sentence is read by the engine
+for its language: BlueV3 for Hebrew and Pokka for Arabic, unless you choose others under the engine box.
+English words stay in their sentence; a sentence only in English is read like the one before it, or by an
+engine of its own. A sentence with both Hebrew and Arabic is cut where the language changes. `female`
+(and `male`, when both engines have one) are built-in voices, different people in each engine.
+
+In the API it's the voice `auto/<name>`, everywhere a voice is accepted. The choices are saved on the server
+(`PUT /settings/auto {"arabic": "harf"}`), and one request can have its own: `"options": {"auto": {"arabic": "harf"}}`.
+
 ### Choosing which engines start
 
 `VOICE_ENGINES` is a comma-separated list of engine names. Only those engines start, and only
@@ -637,6 +648,7 @@ sits inside a volume. The backup holds the API key, so keep it private. From scr
 | `engines.py` | One class per engine behind a common interface, and the worker launcher. |
 | `workers/` | The GPU engines' servers, each run in its own conda env. |
 | `engine_info.json` | What each engine can do, from tests and listening: the page's engine info box. |
+| `auto_voice.py` | Auto voices: which engine reads each sentence, by its language. |
 | `text_prep.py`, `niqqud.py`, `script.py` | Hebrew normalization, niqqud handling, pauses and dialogue. |
 | `tests/` | Checks for how text becomes words, engine loading and failures, the library and document jobs, defaults, and speed; run `python -m unittest discover tests`. |
 | `library.py`, `documents.py` | Saved readings and long-document jobs. |

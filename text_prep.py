@@ -166,6 +166,8 @@ JOINT = "\u2060"
 _ARABIC_PREFIX = re.compile(r"(?<!\w)([وف]?[بلك]?(?:ال)?|[وف]?لل)ـ?(?=\d)")
 _LAST_ARABIC_WORD = re.compile(rf"([{ARABIC}]+)[ \t]*$")
 _NEXT_SCRIPT = re.compile(rf"^[^{HEBREW}{ARABIC}.!?؟\n]*([{HEBREW}{ARABIC}])")
+_SENTENCE_BREAK = re.compile(r"[.!?؟]\s+|\n")
+_LAST_LETTER = re.compile(rf"([{_LETTERS}])[^{_LETTERS}]*$")
 _LAST_SCRIPT = re.compile(rf"([{HEBREW}{ARABIC}])[^{HEBREW}{ARABIC}.!?؟\n]*$")
 _GERSHAYIM = str.maketrans({"״": '"', "׳": "'", "“": '"', "”": '"', "’": "'"})
 
@@ -435,6 +437,11 @@ def _expand_arabic_date(m: re.Match) -> str:
 def _arabic_sentence(text: str, start: int, end: int) -> bool:
     """As _in_arabic, but past English words: whether Arabic, not Hebrew, is around text[start:end]."""
     letter = _NEXT_SCRIPT.search(text[end:end + 200]) or _LAST_SCRIPT.search(text[max(0, start - 200) : start])
+    if not letter:  # a sentence of only a number goes on in the language before it
+        ends = [m.end() for m in _SENTENCE_BREAK.finditer(text, 0, start)]
+        rest = _SENTENCE_BREAK.search(text, end)
+        if ends and not _ANY_LETTER.search(text[ends[-1] : rest.start() if rest else len(text)]):
+            letter = _LAST_LETTER.search(text[max(0, ends[-1] - 200) : ends[-1]])
     return bool(letter and _ARABIC_LETTER.match(letter.group(1)))
 
 

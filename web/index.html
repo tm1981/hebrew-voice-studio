@@ -459,6 +459,7 @@
           <p class="hint" id="arabicFirstHint" data-i18n="arabicFirstHint" hidden></p>
           <p class="hint" id="arabicHint" data-i18n="arabicHint" hidden></p>
         </div>
+        <div id="autoOptions" class="advanced-body" style="padding:0" hidden></div>
         <div class="field">
           <label for="voice" data-i18n="voice"></label>
           <select id="voice"></select>
@@ -800,6 +801,9 @@ const STR = {
     "opt.phonemes": "Hebrew pronunciation", "opt.phonemes.hint": "KolAI is better with names and stress, and reads more formally. The first time, it downloads 620 MB",
     "opt.match": "Closer match", "opt.match.hint": "Tunes BlueV3 to your own voice's recording, in Hebrew or English, so it can sound more like the speaker. Some voices gain more than others. The first reading of a voice waits 15 to 30 seconds; the first ever also downloads 290 MB",
     "opt.dialect": "Arabic dialect", "opt.dialect.hint": "Levantine was the one tested by listening",
+    "opt.auto.hebrew": "Hebrew is read by", "opt.auto.arabic": "Arabic is read by", "opt.auto.english": "English is read by",
+    "opt.auto.english.hint": "For sentences only in English. English words inside a Hebrew or Arabic sentence stay with it. These choices are saved for the API and Home Assistant too",
+    "optv.same": "The same as the sentence before", autoName: "Auto (Hebrew, Arabic, English)",
     "optv.levantine": "Levantine", "optv.standard": "Standard", "optv.egyptian": "Egyptian", "optv.gulf": "Gulf", "optv.maghrebi": "Maghrebi",
     "optv.renikud": "RenikudPlus (everyday)", "optv.kolai": "KolAI (more formal)",
     "opt.blend": "Blend with Shaul", "opt.blend.hint": "Mixes in Shaul, the voice Kokoro's Hebrew was trained on: clearer Hebrew, less of the chosen voice",
@@ -1021,6 +1025,9 @@ const STR = {
     "opt.phonemes": "הגיית העברית", "opt.phonemes.hint": "KolAI מדויק יותר בשמות ובהטעמה, וקורא בשפה רשמית יותר. בפעם הראשונה יורדים 620 מ״ב",
     "opt.match": "דמיון מדויק יותר", "opt.match.hint": "מכוון את BlueV3 להקלטה של הקול שלכם, בעברית או באנגלית, כדי שיישמע דומה יותר לדובר. יש קולות שמרוויחים מזה יותר. הקריאה הראשונה בכל קול ממתינה 15 עד 30 שניות; בפעם הראשונה בכלל יורדים גם 290 מ״ב",
     "opt.dialect": "ניב ערבי", "opt.dialect.hint": "רק הלבנטינית נבדקה בהאזנה",
+    "opt.auto.hebrew": "עברית נקראת על ידי", "opt.auto.arabic": "ערבית נקראת על ידי", "opt.auto.english": "אנגלית נקראת על ידי",
+    "opt.auto.english.hint": "למשפטים שכולם באנגלית. מילים באנגלית בתוך משפט בעברית או בערבית נשארות איתו. הבחירות נשמרות גם ל־API ול־Home Assistant",
+    "optv.same": "כמו המשפט שלפניו", autoName: "אוטומטי (עברית, ערבית, אנגלית)",
     "optv.levantine": "לבנטינית", "optv.standard": "תקנית", "optv.egyptian": "מצרית", "optv.gulf": "המפרץ", "optv.maghrebi": "מגרבית",
     "optv.renikud": "RenikudPlus (יומיומי)", "optv.kolai": "KolAI (רשמי יותר)",
     "opt.blend": "מיזוג עם שאול", "opt.blend.hint": "מערבב את שאול, הקול שעליו אומנה העברית של Kokoro: עברית ברורה יותר, פחות מהקול הנבחר",
@@ -1700,24 +1707,23 @@ $("autoUnload").addEventListener("change", async () => {
 });
 // mustLoad: only if a reading has to wait for it (Pokka reads on the CPU meanwhile)
 async function unloadedEngine(voice, mustLoad = false) {
-  const name = voice.engine;
+  const names = voice.engine === "auto" ? (optionSpecs.auto || []).map(s => s.default) : [voice.engine];
   try {
     statusData = await (await api("/status")).json();
-    const e = statusData.engines.find(e => e.name === name);
-    return e && e.gpu && !e.loaded && !(mustLoad && e.reads_on_cpu) ? e.label : null;
+    return statusData.engines.find(e => names.includes(e.name) && e.gpu && !e.loaded && !(mustLoad && e.reads_on_cpu)) || null;
   } catch { return null; }
 }
 // Choosing a voice loads its engine, so the first reading doesn't wait for it.
 async function loadSelectedEngine() {
-  const voice = selectedVoice();
-  if (!await unloadedEngine(voice)) return;
+  const engine = await unloadedEngine(selectedVoice());
+  if (!engine) return;
   try {
-    const r = await api(`/engines/${encodeURIComponent(voice.engine)}/load`, { method: "POST" });
+    const r = await api(`/engines/${encodeURIComponent(engine.name)}/load`, { method: "POST" });
     const data = await r.json();
     if (!r.ok) throw new Error(data.detail || t("serverError", { code: r.status }));
     statusData = data;
     renderStatus();
-    watchLoading(data, voice.engine);
+    watchLoading(data, engine.name);
   } catch (e) { setStatus(errorText(e), true); }
 }
 // Engines load on the server, which says in /status which are loading and for how long; this
@@ -1814,6 +1820,7 @@ for (const id of Object.keys(DEFAULTS)) {
 }
 $("reset").addEventListener("click", () => {
   for (const [id, v] of Object.entries(DEFAULTS)) { $(id).value = v; $(id + "Out").textContent = fmt(id, v); }
+  if (selectedVoice().engine === "auto") setAutoEngines({ hebrew: "", arabic: "", english: "" });
   delete engineOpts[selectedVoice().engine];
   saveEngineOpts();
   renderEngineOptions();
@@ -1841,7 +1848,18 @@ const optText = (engine, key, suffix = "") => {
 const optValueLabel = (key, value) => key === "emotion" ? t(`emo.${value}`) : t(`optv.${value}`);
 const fmtOpt = (spec, v) => spec.key === "blend" ? `${Math.round(v)}%`
   : Number.isInteger(spec.step) ? String(Math.round(v)) : Number(v).toFixed(2);
+// Auto's settings, the engine for each language, are kept on the server: the API reads with them too.
+async function setAutoEngines(chosen) {
+  try {
+    const r = await postJSON("/settings/auto", chosen, "PUT");
+    if (!r.ok) throw new Error((await r.json()).detail || t("serverError", { code: r.status }));
+    optionSpecs = await (await api("/options")).json();
+    renderVoices(await (await api("/voices")).json());  // the voices every chosen engine has
+    loadSelectedEngine();
+  } catch (e) { setStatus(errorText(e), true); renderEngineOptions(); }
+}
 function setEngineOpt(engine, spec, value) {
+  if (engine === "auto") { setAutoEngines({ [spec.key]: value }); return; }
   const opts = engineOpts[engine] = engineOpts[engine] || {};
   if (value === spec.default || value === "" || value == null) delete opts[spec.key];
   else opts[spec.key] = value;
@@ -1849,9 +1867,11 @@ function setEngineOpt(engine, spec, value) {
   saveEngineOpts();
 }
 function renderEngineOptions() {
-  const box = $("engineOptions"), engine = selectedVoice().engine, specs = optionSpecs[engine] || [];
+  const engine = selectedVoice().engine, specs = optionSpecs[engine] || [];
+  const box = $(engine === "auto" ? "autoOptions" : "engineOptions");
   const values = engineOpts[engine] || {};
-  box.innerHTML = "";
+  $("engineOptions").innerHTML = $("autoOptions").innerHTML = "";
+  $("autoOptions").hidden = engine !== "auto";
   for (const spec of specs) {
     const id = `opt-${spec.key}`, value = values[spec.key] ?? spec.default;
     const field = document.createElement(spec.type === "toggle" ? "label" : "div");
@@ -1869,7 +1889,7 @@ function renderEngineOptions() {
       field.className = "field";
       field.innerHTML = `<label for="${id}">${label}</label><select id="${id}"></select>${hintHtml}`;
       const sel = field.querySelector("select");
-      for (const c of spec.choices) sel.append(new Option(optValueLabel(spec.key, c), c));
+      for (const c of spec.choices) sel.append(new Option(spec.labels?.[c] ?? optValueLabel(spec.key, c), c));
       sel.value = value;
       sel.addEventListener("change", () => {
         setEngineOpt(engine, spec, sel.value);
@@ -1934,13 +1954,13 @@ function voiceLabel(v) {
   const name = v.name.replaceAll("_", " ");
   return /^[a-z]/.test(name) ? name[0].toUpperCase() + name.slice(1) : name;
 }
-const engineLabel = (v) => FAST_ENGINES.has(v.engine) ? `${v.engine_label} (${t("fast")})`
+const engineLabel = (v) => v.engine === "auto" ? t("autoName") : FAST_ENGINES.has(v.engine) ? `${v.engine_label} (${t("fast")})`
   : v.hebrew_only ? `${v.engine_label} (${t("hebrewOnly")})`
   : v.one_language ? `${v.engine_label} (${t("oneLanguage")})`
   : v.english_only ? `${v.engine_label} (${t("englishOnly")})`
   : v.arabic_first ? `${v.engine_label} (${t("arabicFirst")})`
   : v.no_hebrew ? `${v.engine_label} (${t("noHebrew")})` : (v.engine_label || v.engine);
-const engines = () => [...new Set(voices.map(v => v.engine))];
+const engines = () => [...new Set(voices.map(v => v.engine))].sort((a, b) => (b === "auto") - (a === "auto"));
 // Engines that read only with recorded voices (ZONOS3-Mini, and Higgs and F5 without presets) have
 // none until one is added. They are listed, not choosable, so it's clear they are there.
 const voicelessEngines = () => Object.keys(health?.engines || {}).filter(e => !voices.some(v => v.engine === e));
@@ -2001,7 +2021,7 @@ api("/engines/info").then(r => r.json()).then(d => { engineInfo = d; renderEngin
 
 function updateArabicHint() {
   $("stressMark").hidden = !selectedVoice().reads_stress || textEl.hidden;
-  $("arabicHint").hidden = ["chatterbox", "voxtream3", "harf", "pokka"].includes(selectedVoice().engine) || !/[ء-ي]/.test(textEl.value);
+  $("arabicHint").hidden = ["auto", "chatterbox", "voxtream3", "harf", "pokka"].includes(selectedVoice().engine) || !/[ء-ي]/.test(textEl.value);
 }
 
 function onVoiceChange() {
@@ -2536,7 +2556,7 @@ async function speak() {
   showStop(true);
   const started = performance.now();
   let done = 0;
-  const cold = await unloadedEngine(selectedVoice(), true);
+  const cold = (await unloadedEngine(selectedVoice(), true))?.label;
   const tick = setInterval(() => {
     const s = ((performance.now() - started) / 1000).toFixed(1);
     setStatus(done ? t("liveProgress", { n: done, s }) : cold ? t("loadingEngine", { name: cold, s }) : t("generating", { s }), false, true);

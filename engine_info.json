@@ -54,6 +54,12 @@
     "tested": {"en": "Blind test of 6 Levantine sentences in a recorded voice: 5 sounded like good Levantine and all 6 like the speaker.", "he": "מבחן עיוור של 6 משפטים בלבנטינית בקול מוקלט: 5 נשמעו כמו לבנטינית טובה וכל ה־6 כמו הדובר."},
     "yours": {"en": "Your favorite for Levantine Arabic.", "he": "המועדף שלך לערבית לבנטינית."}
   },
+  "auto": {
+    "hebrew": {"en": "Read by the engine you choose (BlueV3 at first)", "he": "נקראת על ידי המנוע שתבחרו (בהתחלה BlueV3)"},
+    "english": {"en": "Inside a sentence: that sentence's engine. Alone: as the sentence before it, or an engine you choose", "he": "בתוך משפט: המנוע של המשפט. לבד: כמו המשפט שלפניו, או מנוע שתבחרו"},
+    "arabic": {"en": "Read by the engine you choose (Pokka at first)", "he": "נקראת על ידי המנוע שתבחרו (בהתחלה Pokka)"},
+    "clone": {"en": "Yes, with your recorded voices. Each engine copies a voice a little differently, so it can shift between languages.", "he": "כן, עם הקולות שהקלטתם. כל מנוע מחקה קול קצת אחרת, ולכן הוא יכול להשתנות מעט בין השפות."}
+  },
   "pokka": {
     "hebrew": {"en": "Can't read it", "he": "לא קורא"},
     "english": {"en": "Reads it", "he": "קורא"},
