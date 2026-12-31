@@ -11,6 +11,7 @@ import soundfile as sf
 from common import OUT, free_gpu, read, voices
 
 TEXT = "היום נדבר על מזג האוויר בירושלים, ואחר כך נצא לטיול קצר בעיר העתיקה."
+ARABIC = "مبارح رحنا على البحر، وكان الجو كتير حلو، بس المي كانت باردة."  # Pokka has no Hebrew
 ids, failed = voices(), 0
 for engine in sys.argv[1:] or ["qwen"]:
     voice = next((i for i in ids if i.startswith(engine + "/")), None)
@@ -19,7 +20,7 @@ for engine in sys.argv[1:] or ["qwen"]:
         continue
     normal = None
     for speed in (1.0, 1.1, 0.9):
-        r = read(TEXT, voice, timeout=1200, speed=speed, options={engine: {"seed": 3}})  # the same take each time
+        r = read(ARABIC if engine == "pokka" else TEXT, voice, timeout=1200, speed=speed, options={engine: {"seed": 3}})  # the same take each time
         if not r.ok:
             failed += 1
             print(engine, speed, r.status_code, r.text[:200])

@@ -1,4 +1,4 @@
-"""Three Hebrew sentences through each engine named, with the load time of the first, the GPU
+"""Three Hebrew sentences (Arabic for Pokka, which has no Hebrew) through each engine named, with the load time of the first, the GPU
 memory it takes, and whether unloading gives it back.
 
     python tools/container-test/check_engines.py qwen magpie zonos3
@@ -11,6 +11,8 @@ from common import OUT, free_gpu, get, gpu_used_mb, read, voices
 
 SENTENCES = ["היום נדבר על מזג האוויר בירושלים.", "אני מאוד שמח לראות אתכם כאן היום.",
              "הרכבת יוצאת מהתחנה המרכזית בשעה שמונה."]
+ARABIC = ["مبارح رحنا على البحر وكان الجو كتير حلو.", "بدي أشرب قهوة مع رفقاتي بكرا الصبح.",
+          "كيف الحال اليوم يا صديقي؟"]
 names = sys.argv[1:] or [e["name"] for e in get("/status").json()["engines"] if e["gpu"] and e["name"] != "stt"]
 ids, failed = voices(), 0
 for engine in names:
@@ -21,7 +23,7 @@ for engine in names:
     free_gpu()
     time.sleep(4)
     before = gpu_used_mb()
-    for n, text in enumerate(SENTENCES):
+    for n, text in enumerate(ARABIC if engine == "pokka" else SENTENCES):
         started = time.time()
         r = read(text, mine[0])
         if r.ok:

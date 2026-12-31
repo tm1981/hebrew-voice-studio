@@ -19,7 +19,7 @@ Then, with the Python of the server's env (it needs `requests` and `soundfile`):
 | Script | What it checks |
 |---|---|
 | `check_readings.py` | Twelve short readings that each broke something once (units, list numbers, a one-word sentence, Hebrew and Arabic digits, a cloned voice). |
-| `check_engines.py [engine ...]` | Three Hebrew sentences per engine: the load time, the GPU memory it takes, and that unloading gives it back. Without names: every GPU engine. |
+| `check_engines.py [engine ...]` | Three Hebrew sentences per engine (Arabic for Pokka): the load time, the GPU memory it takes, and that unloading gives it back. Without names: every GPU engine. |
 | `check_documents.py` | A long-document job to its ZIP, a pin, a download; deletes what it made. |
 | `check_speed.py [engine ...]` | That speed 1.1 and 0.9 make a reading 10% shorter and longer, for engines whose pace the server changes. |
 
