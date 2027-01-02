@@ -33,6 +33,7 @@ a cloud service.
 | **voxtream2-he** (flowty1, 0.5B) | GPU, **Docker image only** (env `voxtream`) | none: recorded voices only | yes | A Hebrew fine-tune of the streaming model Voxtream 2. About 4x real time, 2.5 GB. Its own page says the output is not always stable; the recording is cleaned first (Sidon), which removed the errors and the background sound in testing. |
 | **VoXtream3** (KTH) | GPU, worker process (env `voxtream3`) | none: recorded voices only | yes | The successor of the model under voxtream2-he, with 80 languages; the app sends it Hebrew, English and Arabic. It copies the recording's noise too, so the recording is cleaned first (**Clean the recording first**, in Advanced). 6 of 138 test readings had words added or dropped. About 8x real time, 2.5 GB, 24 kHz. Ignores typed niqqud. Non-commercial license. |
 | **Replica Harf SY** (OmniVoice trained further) | GPU, worker process (env `omnivoice`) | female, male | yes | **Levantine Arabic first.** Best of four in a blind test of Levantine sentences. Reads English; Hebrew often comes out wrong. About 3 to 4 GB of GPU memory, 6.3 GB for a moment when a new recorded voice is prepared. Non-commercial license. |
+| **Qwen3-TTS Arabic** (Qwen3-TTS trained further) | GPU, worker process (env `qwentts`) | female, male | yes | **Arabic dialects with emotions:** Levantine (the default), Palestinian, Lebanese, Syrian, Egyptian and others, and joy, sadness, anger and more, in its settings. Reads English. Not yet judged by listening. About 5.3 GB of GPU memory. Research use only. |
 | **Zonos-Hebrew** | GPU, Docker on another machine | default | yes | Optional, off by default. Hebrew only; has emotions. |
 
 Chatterbox and VoXtream3 also read Arabic. They find Arabic by themselves in each sentence, so there's nothing to
@@ -80,6 +81,7 @@ their models get downloaded. Unset, every engine starts (Zonos only if `ZONOS_UR
 | `chatterbox` | Chatterbox Multilingual |
 | `omnivoice` | OmniVoice |
 | `harf` | Replica Harf SY |
+| `qwenarabic` | Qwen3-TTS Arabic |
 | `higgs` | Higgs Audio v3 |
 | `qwen` | QwenTTS-he |
 | `magpie` | Magpie-TTS Hebrew |
@@ -531,6 +533,21 @@ folder; the server starts minimized when you sign in). `remove_autostart.bat` un
 - **Presets** keep a set of settings under a name; **Aa** changes the fonts and text size;
   **EN | עב** switches the interface language.
 
+### Podcast
+
+The **Podcast** page makes one recording with one to five speakers. Give each speaker a name, an
+engine and a voice, then write the lines: each has its speaker, can be heard by itself, and moves by
+dragging or with the arrows. **Create podcast** reads them all into the library, where a single
+sentence can be made again. **Save** keeps the podcast itself, to come back to. Up to 20,000
+characters. With several GPU engines it is slower, as they may have to take turns in memory.
+
+In the API, send `lines` in place of `text` and `voice` (to `/tts` or `/tts/stream`):
+
+```json
+{"title": "Episode 1", "lines": [{"speaker": "Tamer", "voice": "bluev3/daniel", "text": "שלום!"},
+                                 {"speaker": "Noa", "voice": "lightblue/noa", "text": "היי, מה נשמע?"}]}
+```
+
 ## API examples
 
 ```bash
@@ -650,6 +667,7 @@ sits inside a volume. The backup holds the API key, so keep it private. From scr
 | `engine_info.json` | What each engine can do, from tests and listening: the page's engine info box. |
 | `auto_voice.py` | Auto voices: which engine reads each sentence, by its language. |
 | `text_prep.py`, `niqqud.py`, `script.py` | Hebrew normalization, niqqud handling, pauses and dialogue. |
+| `podcast.py` | Podcasts: a request's lines, and the saved podcasts (`podcasts.json`). |
 | `tests/` | Checks for how text becomes words, engine loading and failures, the library and document jobs, defaults, and speed; run `python -m unittest discover tests`. |
 | `library.py`, `documents.py` | Saved readings and long-document jobs. |
 | `speed.py`, `gpu_room.py` | Changing a reading's pace without changing its sound; making room on the GPU before an engine loads. |
@@ -659,7 +677,7 @@ sits inside a volume. The backup holds the API key, so keep it private. From scr
 | `web/index.html` | The whole web UI (one file). |
 | `voices/` | Your cloned voices (one file or folder per voice); `voices/.cache` is rebuilt as needed. These and the next two rows are in `DATA_DIR` (this folder unless set; `/data` in Docker). |
 | `outputs/library/` | Saved readings. |
-| `pronunciations.json`, `presets.json`, `settings.json` | Your dictionary, presets and web UI settings. |
+| `pronunciations.json`, `presets.json`, `podcasts.json`, `settings.json` | Your dictionary, presets, podcasts and web UI settings. |
 | `bluev3_match.py`, `bluev3_net.py` | BlueV3's Closer match: tuning a cloned voice to its recording, and the PyTorch model it is tuned with. |
 | `paths.py`, `model_files.py` | Where data and models live; models downloaded on first use. |
 | `models/`, `vendor/` | Downloaded models and third-party code; `models/hf` is the Hugging Face cache. |
@@ -711,6 +729,7 @@ consent of the person whose voice it is.
 | VoXtream3 | `herimor/voxtream3`, by KTH, with the Mimi codec, the ReDimNet2 speaker encoder, RenikudPlus (Hebrew phonemes), CATT (Arabic vowel marks) and Sidon (cleans the voice's recording) | **CC BY-NC 4.0** (non-commercial; the parts keep their own licenses) | [model](https://huggingface.co/herimor/voxtream3) · [code](https://github.com/herimor/voxtream) |
 | Pokka | Pokka 1.1 (`bgub/pokka`, the large 8-bit variant), run with the `pokka-tts` package | Apache 2.0; its Arabic voice (FLEURS-R) is CC BY 4.0 | [model](https://huggingface.co/bgub/pokka) |
 | Replica Harf SY | `tokenaii/Replica-Harf-SY` (its license calls it Replica Tashkeel SY), by TokenAI, OmniVoice trained further on Levantine Arabic | **Non-commercial** (see the model page) | [model](https://huggingface.co/tokenaii/Replica-Harf-SY) |
+| Qwen3-TTS Arabic | `vadimbelsky/qwen3-tts-arabic-emotion-public`, trained from `Qwen/Qwen3-TTS-12Hz-1.7B-Base` | **Research use only, non-commercial**; its output can't be used to train other models | [model](https://huggingface.co/vadimbelsky/qwen3-tts-arabic-emotion-public) |
 | Zonos (optional) | Zonos-Hebrew (`notmax123/Zonos-Hebrew`), built on Zyphra's Zonos | **CC BY-NC 4.0** (non-commercial) | [model](https://huggingface.co/notmax123/Zonos-Hebrew) · [code](https://github.com/maxmelichov/Zonos-Hebrew) |
 | Speech-to-text | Hebrew fine-tune `ivrit-ai/whisper-large-v3-turbo` of OpenAI's Whisper large-v3-turbo | Apache 2.0 | [model](https://huggingface.co/ivrit-ai/whisper-large-v3-turbo) |
 | Speech detection | Silero VAD | MIT | [code](https://github.com/snakers4/silero-vad) |

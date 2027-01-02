@@ -45,6 +45,7 @@ Endpoints:
     POST   /library/{id}/sentences/{n} {"text"?}         -> regenerate (or edit) one sentence
     DELETE /library/{id}
     GET    /presets  /  PUT /presets {"name", "settings"}  /  DELETE /presets/{name}
+    GET    /podcasts  /  PUT /podcasts {"name", "speakers", "lines"}  /  DELETE /podcasts?name=...
     POST   /documents (multipart: file, settings)        -> background job; GET /jobs/{id}, /documents/{id}/zip
     POST   /voices/check (multipart: files)              -> recording quality warnings
     GET    /status                                       -> engines, GPU, library, jobs
@@ -108,7 +109,7 @@ import torch
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 import backup
 import gpu
@@ -139,6 +140,7 @@ from documents import MAX_DOCUMENT_CHARS, Jobs, extract_text, split_chapters, zi
 from engines import check_recording
 from library import SENTENCE_GAP, Library, MemoryCache, cache_key, to_rate
 from auto_voice import AutoEngine
+import podcast
 from script import LINE_PAUSE, PARAGRAPH_PAUSE, detect_speakers, line_pieces, parse, word_map
 from stt import BUILTIN_MODELS, DEFAULT_MODEL as DEFAULT_STT_MODEL, SpeechToText, decode_audio
 from text_prep import Dictionary, prepare, prepare_for
@@ -247,6 +249,7 @@ library = Library()
 api_cache = MemoryCache()
 jobs = Jobs(DATA_DIR / "jobs.json")  # its reader is set below, with the reading pipeline
 PRESETS_FILE = DATA_DIR / "presets.json"
+podcasts = podcast.Store(DATA_DIR / "podcasts.json")
 SETTINGS_FILE = DATA_DIR / "settings.json"  # settings changed from the web UI
 
 
@@ -333,7 +336,7 @@ async def require_api_key(request: Request, call_next):
 
 
 class TTSRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=5000)
+    text: str = Field("", max_length=5000)  # needed unless there are "lines"
     voice: str = DEFAULT_VOICE
     language: str = "he"
     speed: float = Field(1.0, ge=0.5, le=2.0)
@@ -353,19 +356,32 @@ class TTSRequest(BaseModel):
     # "שם: טקסט" lines read by the voice mapped to each speaker (see script.py).
     dialogue: bool = False
     speakers: dict[str, str] = {}
+    # A podcast, in place of text and voice: [{"voice", "text", "speaker": a name, optional}] (podcast.py).
+    lines: list[podcast.Line] = Field([], max_length=podcast.MAX_LINES)
+    title: str = Field("", max_length=60)  # the reading's name in the library; its first line without it
     # Reuse an identical earlier reading (library or memory cache) instead of generating.
     use_cache: bool = True
     # Time every word with Whisper after its sentence is read (about 0.1 s each, and the speech-
     # to-text model in memory), so the page marks the word being heard. Off: it estimates.
     word_timing: bool = False
 
+    @model_validator(mode="after")
+    def text_or_lines(self):
+        if self.lines:
+            if sum(len(line.text) for line in self.lines) > podcast.MAX_CHARS:
+                raise ValueError(f"A podcast can have up to {podcast.MAX_CHARS} characters.")
+            self.text, self.voice, self.dialogue = podcast.as_text(self.lines), self.lines[0].voice, False
+        elif not self.text:
+            raise ValueError("There's no text to read.")
+        return self
+
     def settings(self) -> dict:
         """What's saved with a library item and reused when a sentence is regenerated. Settings
         left at their defaults are left out, so readings made before they existed keep their
         cache keys."""
-        out = self.model_dump(exclude={"text", "format", "use_cache"})
+        out = self.model_dump(exclude={"text", "format", "use_cache", "lines", "title"})
         out["options"] = options_to_save(self.options, option_specs(
-            self.voice, *self.speakers.values(), auto_options=self.options.get("auto")))
+            self.voice, *self.speakers.values(), *(line.voice for line in self.lines), auto_options=self.options.get("auto")))
         if not out["options"]:
             out.pop("options")
         if self.sentence_pause == SENTENCE_GAP:
@@ -468,8 +484,9 @@ def segments(req: TTSRequest) -> list[tuple]:
     """The text in order: ("pause", seconds) | ("speech", voice_id, text, joint). An auto voice is
     already the voice of the engine that reads each part. joint, to the part before it: "turn" (another
     voice was asked for), or for an auto voice "inside" a sentence, "sentence", "line" or "paragraph"."""
-    out, last = [], None
-    for seg in parse(req.text, req.voice, req.dialogue, req.speakers):
+    out, last = [], {}  # last: per voice, what its last part was, so an English line stays with the speaker's engine
+    parsed = podcast.segments(req.lines) if req.lines else parse(req.text, req.voice, req.dialogue, req.speakers)
+    for seg in parsed:
         if seg[0] == "pause":
             out.append(seg)
             continue
@@ -477,7 +494,7 @@ def segments(req: TTSRequest) -> list[tuple]:
         if engine is not auto:
             out.append((*seg, "turn"))
             continue
-        parts, last = auto.route(seg[2], req.options.get("auto"), last)
+        parts, last[seg[1]] = auto.route(seg[2], req.options.get("auto"), last.get(seg[1]))
         for part_engine, text, joint in parts:
             voice_id = auto.voice_in(part_engine, name)
             resolve_voice(voice_id)
@@ -949,7 +966,8 @@ def tts_stream(req: TTSRequest):
             yield frame(b"e", json.dumps({"detail": f"{type(e).__name__}: {e}"}).encode())
             return
         meta = library.save(
-            title=req.text.strip().split("\n")[0][:60], kind="dialogue" if req.dialogue else "reading",
+            title=req.title.strip() or req.text.strip().split("\n")[0][:60],
+            kind="podcast" if req.lines else "dialogue" if req.dialogue else "reading",
             text=req.text, voice=req.voice, settings=req.settings(), items=results,
             generation_seconds=time.perf_counter() - t0, key=None if note else key, readalong=marks,
         )
@@ -1063,6 +1081,22 @@ def presets_set(preset: Preset):
     presets[preset.name.strip()] = preset.settings
     PRESETS_FILE.write_text(json.dumps(presets, ensure_ascii=False, indent=2), encoding="utf-8")
     return presets
+
+
+@app.get("/podcasts")
+def podcasts_list():
+    """The saved podcasts: {name: {"speakers": [{"name", "voice"}], "lines": [{"speaker": 0, "text"}]}}."""
+    return podcasts.load()
+
+
+@app.put("/podcasts")
+def podcasts_set(body: podcast.Podcast):
+    return podcasts.save(body)
+
+
+@app.delete("/podcasts")
+def podcasts_delete(name: str):  # in the query: a name can have a "/"
+    return podcasts.delete(name)
 
 
 @app.delete("/presets/{name}")
@@ -1408,6 +1442,7 @@ def restore_upload(file: UploadFile = File(...)):
     if restored.get("presets.json"):
         PRESETS_FILE.write_text(json.dumps({**load_presets(), **restored["presets.json"]}, ensure_ascii=False, indent=2),
                                 encoding="utf-8")
+    podcasts.merge(restored.get("podcasts.json", {}))
     if restored.get("settings.json"):
         apply_settings(restored["settings.json"])
     key = result["api_key"]

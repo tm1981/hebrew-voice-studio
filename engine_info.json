@@ -43,6 +43,16 @@
     "tested": {"en": "Has controls for expression and how closely it follows the voice. Stops by itself after the last word: extra words at the end went from 21 to 5 of 132 readings with the built-in voice, and none of 132 with a clone.", "he": "יש בו שליטה בהבעה ובקרבה לקול. עוצר לבד אחרי המילה האחרונה: מילים עודפות בסוף ירדו מ־21 ל־5 מתוך 132 הקראות בקול המובנה, ואף לא אחת מתוך 132 עם קול משובט."},
     "yours": {"en": "Very good in Hebrew and English. Your main model for now.", "he": "טוב מאוד בעברית ובאנגלית. המודל הראשי שלך כרגע."}
   },
+  "qwenarabic": {
+    "hebrew": {"en": "Not meant for it", "he": "לא מיועד לעברית"},
+    "english": {"en": "Reads it", "he": "קורא"},
+    "arabic": {"en": "Ten dialects, Levantine by default, and standard Arabic, with seven emotions. Whisper heard about 84% of words in Levantine, but it is less reliable with dialect.", "he": "עשרה ניבים, לבנטינית כברירת מחדל, וערבית תקנית, עם שבעה רגשות. Whisper שמע כ־84% מהמילים בלבנטינית, אבל הוא פחות אמין בניבים."},
+    "clone": {"en": "Yes", "he": "כן"},
+    "speed": {"en": "About 4 to 7× real time", "he": "בערך פי 4 עד 7 מזמן אמת"},
+    "memory": {"en": "About 5.3 GB", "he": "בערך 5.3 GB"},
+    "gpu_gb": 5.3,
+    "tested": {"en": "Not yet judged by listening. Now and then it goes silent for seconds in the middle of a sentence, so such a reading is made again.", "he": "עוד לא נבדק בהאזנה. מדי פעם הוא משתתק לכמה שניות באמצע משפט, ולכן הקראה כזאת נעשית מחדש."}
+  },
   "harf": {
     "hebrew": {"en": "Unreliable: one of two test sentences came out as nonsense", "he": "לא אמינה: אחד משני משפטי מבחן יצא חסר פשר"},
     "english": {"en": "Reads it", "he": "קורא"},

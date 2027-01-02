@@ -2,7 +2,7 @@
 web UI (Settings), since in Docker the data sits inside a volume:
 
     hebrew-voice-backup.json   {"version", "created", "library"}
-    settings.json presets.json pronunciations.json api_key.txt
+    settings.json presets.json pronunciations.json podcasts.json api_key.txt
     voices/...                 the custom voices (recordings), without voices/.cache
     outputs/library/...        the library of readings, if asked for (it can be large)
 
@@ -20,7 +20,7 @@ from typing import IO, Callable
 from paths import DATA_DIR
 
 MANIFEST = "hebrew-voice-backup.json"
-JSON_FILES = ("settings.json", "presets.json", "pronunciations.json")
+JSON_FILES = ("settings.json", "presets.json", "pronunciations.json", "podcasts.json")
 KEY_FILE = "api_key.txt"
 VOICES = "voices"
 LIBRARY = ("outputs", "library")

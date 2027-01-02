@@ -315,6 +315,24 @@
   #toastText { white-space: pre-line; }
   .toast button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; font-size: 16px; line-height: 1; }
 
+  /* Podcast view: each speaker has a color, on their row and on their lines */
+  .pod-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .pod-bar select { width: auto; flex: 0 1 260px; }
+  .pod-speakers { padding: 14px 16px; margin-bottom: 14px; }
+  .pod-speakers ol, .pod-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .pod-speakers ol { margin-top: 12px; }
+  .pod-speaker { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 34px; gap: 8px; }
+  .pod-speaker, .pod-line { border-inline-start: 3px solid var(--who); padding-inline-start: 10px; }
+  .pod-line { display: grid; grid-template-columns: 20px 130px minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+  .pod-line.dragging { opacity: .45; }
+  .pod-line textarea.box { min-height: 38px; overflow: hidden; resize: none; font-size: 15px; }
+  .pod-grip { height: 36px; display: grid; place-items: center; color: var(--faint); cursor: grab; touch-action: none; }
+  .pod-grip svg { width: 16px; height: 16px; }
+  .pod-tools { display: flex; gap: 4px; }
+  .pod-tools .up svg { transform: rotate(-90deg); } .pod-tools .down svg { transform: rotate(90deg); }
+  .pod-end { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+  .who-0 { --who: #6ea8fe; } .who-1 { --who: #f2a65a; } .who-2 { --who: #7bd88f; } .who-3 { --who: #d58cf0; } .who-4 { --who: #f27e93; }
+
   @media (max-width: 1000px) {
     .read, .two-col { grid-template-columns: minmax(0, 1fr); }
     .read { height: auto; grid-template-rows: auto; }
@@ -342,6 +360,14 @@
     .player-actions .btn span { display: none; }
     .speak kbd { display: none; }
     .word-form { grid-template-columns: 1fr; }
+    .pod-speaker { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 34px; }
+    .pod-speaker input { grid-column: 1 / 3; }
+    .pod-speaker .icon-btn { grid-row: 1; grid-column: 3; }
+    .pod-speaker select:last-of-type { grid-column: 2 / -1; }
+    .pod-line { grid-template-columns: minmax(0, 1fr) auto; }
+    .pod-grip { display: none; }  /* the arrows move lines; dragging doesn't work by touch */
+    .pod-line textarea.box { grid-column: 1 / -1; }
+    .pod-tools { grid-row: 1; grid-column: 2; }
     .toast { bottom: 150px; }
     .lib-row .actions-wide { display: none; }
   }
@@ -358,6 +384,8 @@
   <symbol id="i-status" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke-width="2.6" stroke-linecap="round"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-transcribe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9v6M6.5 6v12M10 10v4M14 7h7M14 12h7M14 17h5"/></symbol>
+  <symbol id="i-podcast" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 4h12v8H9l-3 3v-3H3zM18 9h3v8h-3v3l-3-3h-5v-2"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
@@ -398,6 +426,7 @@
 
   <nav class="rail" aria-label="Sections">
     <button type="button" data-go="read" aria-current="page"><svg><use href="#i-read"/></svg><span data-i18n="nav.read"></span></button>
+    <button type="button" data-go="podcast"><svg><use href="#i-podcast"/></svg><span data-i18n="nav.podcast"></span></button>
     <button type="button" data-go="library"><svg><use href="#i-library"/></svg><span data-i18n="nav.library"></span><span class="badge" id="libCount"></span></button>
     <button type="button" data-go="documents"><svg><use href="#i-doc"/></svg><span data-i18n="nav.documents"></span></button>
     <button type="button" data-go="voices"><svg><use href="#i-voices"/></svg><span data-i18n="nav.voices"></span></button>
@@ -497,6 +526,27 @@
     </section>
 
     <!-- Library -->
+    <section class="view" data-view="podcast" hidden>
+      <div class="view-head"><div><h1 data-i18n="nav.podcast"></h1><p data-i18n="podHelp"></p></div></div>
+      <div class="pod-bar">
+        <select id="podChoose" data-i18n-title="podChoose"></select>
+        <button type="button" class="btn" id="podSave"><svg><use href="#i-save"/></svg><span data-i18n="podSave"></span></button>
+        <button type="button" class="btn icon-btn danger" id="podDelete" data-i18n-title="podDelete"><svg><use href="#i-trash"/></svg></button>
+      </div>
+      <div class="panel pod-speakers">
+        <div class="row"><span data-i18n="podSpeakers"></span>
+          <div class="seg" role="group" id="podCount" data-i18n-title="podSpeakers"></div></div>
+        <ol id="podSpeakers"></ol>
+      </div>
+      <ol class="pod-lines" id="podLines"></ol>
+      <div class="pod-end">
+        <button type="button" class="btn" id="podAdd" data-i18n="podAdd"></button>
+        <span class="spacer"></span>
+        <span class="hint" id="podInfo"></span>
+        <button type="button" class="btn primary" id="podRun"><span data-i18n="podRun"></span></button>
+      </div>
+    </section>
+
     <section class="view" data-view="library" hidden>
       <div class="view-head"><div><h1 data-i18n="nav.library"></h1><p data-i18n="libraryHelp"></p></div></div>
       <div class="toolbar lib-toolbar">
@@ -757,6 +807,14 @@ const STR = {
   en: {
     title: "Hebrew Voice Studio",
     connecting: "Connecting…", ready: "Ready · {gpu}", serverDown: "Server unavailable",
+    "nav.podcast": "Podcast", podHelp: "Choose the speakers, write a line for each turn, and create one recording. Speed, pauses and engine settings are those of the Read page.",
+    podChoose: "Saved podcasts", podNew: "New podcast", podSave: "Save", podDelete: "Delete this podcast", podSpeakers: "Speakers",
+    podSpeaker: "Speaker {n}", podName: "Name", podEngine: "Engine", podVoice: "Voice", podHear: "Hear this voice", podText: "What do they say?", podAdd: "+ Add line", podRun: "Create podcast",
+    podInfo: "{n} lines · about {time}", podInfoOne: "1 line · about {time}", podHearLine: "Hear this line", podUp: "Move up", podDown: "Move down", podRemove: "Delete line", podDrag: "Drag to move",
+    podEmpty: "Write at least one line first.", podTooLong: "A podcast can have up to {n} characters; this one has {now}.", podSaved: "Podcast saved: {name}",
+    podNamePrompt: "Name of the podcast:", podDeleteConfirm: "Delete the podcast \"{name}\"? Recordings made from it stay in the library.",
+    podReplace: "There is already a podcast named \"{name}\". Replace it?", podDiscard: "The changes in this podcast aren't saved. Leave them?",
+    podFewer: "{n} lines belong to speakers you are removing. Give them to {name}?", "kind.podcast": "Podcast",
     "nav.read": "Read", "nav.library": "Library", "nav.documents": "Long documents", "nav.voices": "Voices",
     "nav.words": "Pronunciation", "nav.transcribe": "Transcribe", "nav.status": "Settings",
     "tab.text": "Text", "tab.niqqud": "With niqqud", "tab.read": "Follow along", compare: "Compare engines",
@@ -800,11 +858,12 @@ const STR = {
     "opt.guidance": "Text adherence", "opt.guidance.hint": "Higher follows the text more strictly; too high can sound harsh",
     "opt.phonemes": "Hebrew pronunciation", "opt.phonemes.hint": "KolAI is better with names and stress, and reads more formally. The first time, it downloads 620 MB",
     "opt.match": "Closer match", "opt.match.hint": "Tunes BlueV3 to your own voice's recording, in Hebrew or English, so it can sound more like the speaker. Some voices gain more than others. The first reading of a voice waits 15 to 30 seconds; the first ever also downloads 290 MB",
+    "opt.qwenarabic.dialect.hint": "Not yet judged by listening", "opt.qwenarabic.emotion.hint": "The effect can be subtle",
     "opt.dialect": "Arabic dialect", "opt.dialect.hint": "Levantine was the one tested by listening",
     "opt.auto.hebrew": "Hebrew is read by", "opt.auto.arabic": "Arabic is read by", "opt.auto.english": "English is read by",
     "opt.auto.english.hint": "For sentences only in English. English words inside a Hebrew or Arabic sentence stay with it. These choices are saved for the API and Home Assistant too",
     "optv.same": "The same as the sentence before", autoName: "Auto (Hebrew, Arabic, English)",
-    "optv.levantine": "Levantine", "optv.standard": "Standard", "optv.egyptian": "Egyptian", "optv.gulf": "Gulf", "optv.maghrebi": "Maghrebi",
+    "optv.levantine": "Levantine", "optv.palestinian": "Palestinian", "optv.lebanese": "Lebanese", "optv.syrian": "Syrian", "optv.saudi": "Saudi", "optv.emirati": "Emirati", "optv.yemeni": "Yemeni", "optv.standard": "Standard", "optv.egyptian": "Egyptian", "optv.gulf": "Gulf", "optv.maghrebi": "Maghrebi",
     "optv.renikud": "RenikudPlus (everyday)", "optv.kolai": "KolAI (more formal)",
     "opt.blend": "Blend with Shaul", "opt.blend.hint": "Mixes in Shaul, the voice Kokoro's Hebrew was trained on: clearer Hebrew, less of the chosen voice",
     "opt.top_p": "Top-p", "opt.top_p.hint": "Lower keeps to the likeliest sounds: steadier, less varied",
@@ -823,6 +882,7 @@ const STR = {
     "optv.american accent": "American", "optv.british accent": "British", "optv.australian accent": "Australian", "optv.canadian accent": "Canadian",
     "optv.indian accent": "Indian", "optv.russian accent": "Russian", "optv.chinese accent": "Chinese", "optv.japanese accent": "Japanese",
     "optv.korean accent": "Korean", "optv.portuguese accent": "Portuguese",
+    "opt.emotion": "Emotion", "emo.": "None", "emo.elation": "Joy", "emo.affection": "Affection", "emo.contentment": "Calm", "emo.sadness": "Sadness", "emo.anger": "Anger", "emo.awe": "Awe",
     emotion: "Emotion", "emo.neutral": "Neutral", "emo.happy": "Happy", "emo.sad": "Sad", "emo.angry": "Angry",
     "emo.fear": "Fearful", "emo.surprise": "Surprised",
     reset: "Reset to defaults", speak: "Read aloud",
@@ -981,6 +1041,14 @@ const STR = {
   he: {
     title: "סטודיו קול",
     connecting: "מתחבר לשרת…", ready: "מוכן · {gpu}", serverDown: "השרת לא זמין",
+    "nav.podcast": "פודקאסט", podHelp: "בוחרים דוברים, כותבים שורה לכל תור, ויוצרים הקלטה אחת. המהירות, ההפסקות והגדרות המנועים הן אלה שבעמוד ההקראה.",
+    podChoose: "פודקאסטים שמורים", podNew: "פודקאסט חדש", podSave: "שמירה", podDelete: "מחיקת הפודקאסט", podSpeakers: "דוברים",
+    podSpeaker: "דובר {n}", podName: "שם", podEngine: "מנוע", podVoice: "קול", podHear: "השמעת הקול", podText: "מה אומרים כאן?", podAdd: "+ הוספת שורה", podRun: "יצירת הפודקאסט",
+    podInfo: "{n} שורות · בערך {time}", podInfoOne: "שורה אחת · בערך {time}", podHearLine: "השמעת השורה", podUp: "העברה למעלה", podDown: "העברה למטה", podRemove: "מחיקת השורה", podDrag: "גררו כדי להזיז",
+    podEmpty: "כתבו קודם לפחות שורה אחת.", podTooLong: "פודקאסט יכול להכיל עד {n} תווים; בזה יש {now}.", podSaved: "הפודקאסט נשמר: {name}",
+    podNamePrompt: "שם הפודקאסט:", podDeleteConfirm: "למחוק את הפודקאסט \"{name}\"? הקלטות שנוצרו ממנו יישארו בספרייה.",
+    podReplace: "כבר יש פודקאסט בשם \"{name}\". להחליף אותו?", podDiscard: "השינויים בפודקאסט לא נשמרו. לוותר עליהם?",
+    podFewer: "{n} שורות שייכות לדוברים שיוסרו. להעביר אותן אל {name}?", "kind.podcast": "פודקאסט",
     "nav.read": "הקראה", "nav.library": "ספרייה", "nav.documents": "מסמכים ארוכים", "nav.voices": "קולות",
     "nav.words": "מילון הגייה", "nav.transcribe": "תמלול", "nav.status": "הגדרות",
     "tab.text": "טקסט", "tab.niqqud": "עם ניקוד", "tab.read": "מעקב קריאה", compare: "השוואת מנועים",
@@ -1024,11 +1092,12 @@ const STR = {
     "opt.guidance": "היצמדות לטקסט", "opt.guidance.hint": "גבוה נצמד לטקסט חזק יותר; גבוה מדי עלול להישמע צורם",
     "opt.phonemes": "הגיית העברית", "opt.phonemes.hint": "KolAI מדויק יותר בשמות ובהטעמה, וקורא בשפה רשמית יותר. בפעם הראשונה יורדים 620 מ״ב",
     "opt.match": "דמיון מדויק יותר", "opt.match.hint": "מכוון את BlueV3 להקלטה של הקול שלכם, בעברית או באנגלית, כדי שיישמע דומה יותר לדובר. יש קולות שמרוויחים מזה יותר. הקריאה הראשונה בכל קול ממתינה 15 עד 30 שניות; בפעם הראשונה בכלל יורדים גם 290 מ״ב",
+    "opt.qwenarabic.dialect.hint": "עוד לא נבדק בהאזנה", "opt.qwenarabic.emotion.hint": "ההשפעה יכולה להיות עדינה",
     "opt.dialect": "ניב ערבי", "opt.dialect.hint": "רק הלבנטינית נבדקה בהאזנה",
     "opt.auto.hebrew": "עברית נקראת על ידי", "opt.auto.arabic": "ערבית נקראת על ידי", "opt.auto.english": "אנגלית נקראת על ידי",
     "opt.auto.english.hint": "למשפטים שכולם באנגלית. מילים באנגלית בתוך משפט בעברית או בערבית נשארות איתו. הבחירות נשמרות גם ל־API ול־Home Assistant",
     "optv.same": "כמו המשפט שלפניו", autoName: "אוטומטי (עברית, ערבית, אנגלית)",
-    "optv.levantine": "לבנטינית", "optv.standard": "תקנית", "optv.egyptian": "מצרית", "optv.gulf": "המפרץ", "optv.maghrebi": "מגרבית",
+    "optv.levantine": "לבנטינית", "optv.palestinian": "פלסטינית", "optv.lebanese": "לבנונית", "optv.syrian": "סורית", "optv.saudi": "סעודית", "optv.emirati": "אמירתית", "optv.yemeni": "תימנית", "optv.standard": "תקנית", "optv.egyptian": "מצרית", "optv.gulf": "המפרץ", "optv.maghrebi": "מגרבית",
     "optv.renikud": "RenikudPlus (יומיומי)", "optv.kolai": "KolAI (רשמי יותר)",
     "opt.blend": "מיזוג עם שאול", "opt.blend.hint": "מערבב את שאול, הקול שעליו אומנה העברית של Kokoro: עברית ברורה יותר, פחות מהקול הנבחר",
     "opt.top_p": "Top-p", "opt.top_p.hint": "נמוך נצמד לצלילים הסבירים ביותר: יציב יותר, פחות מגוון",
@@ -1047,6 +1116,7 @@ const STR = {
     "optv.american accent": "אמריקאי", "optv.british accent": "בריטי", "optv.australian accent": "אוסטרלי", "optv.canadian accent": "קנדי",
     "optv.indian accent": "הודי", "optv.russian accent": "רוסי", "optv.chinese accent": "סיני", "optv.japanese accent": "יפני",
     "optv.korean accent": "קוריאני", "optv.portuguese accent": "פורטוגזי",
+    "opt.emotion": "רגש", "emo.": "ללא", "emo.elation": "שמחה", "emo.affection": "חיבה", "emo.contentment": "רוגע", "emo.sadness": "עצב", "emo.anger": "כעס", "emo.awe": "התפעלות",
     emotion: "רגש", "emo.neutral": "ניטרלי", "emo.happy": "שמח", "emo.sad": "עצוב", "emo.angry": "כועס",
     "emo.fear": "מפחד", "emo.surprise": "מופתע",
     reset: "החזרת ברירות מחדל", speak: "הקרא",
@@ -1285,6 +1355,7 @@ function go(view) {
   watchLoading();
   if (view === "status") { loadStatus(); loadZonos(); loadVoiceSettings(); loadSttSettings(); loadApiKey(); }
   if (view === "documents") updateDocUses();
+  if (view === "podcast") renderPodcast();  // the lines are measured to fit, which needs them on screen
   if (view === "transcribe") loadTranscribe();
   $("main").scrollTop = 0;
 }
@@ -1661,6 +1732,7 @@ $("restoreStart").addEventListener("click", async () => {
     $("restoreName").textContent = t("restorePick");
     api("/voices").then(r => r.json()).then(renderVoices).catch(() => {});
     api("/presets").then(r => r.json()).then(renderPresets).catch(() => {});
+    loadPodcasts();
     api("/pronunciations").then(r => r.json()).then(renderLexicon).catch(() => {});
     refreshLibrary(); loadStatus(); loadVoiceSettings(); loadSttSettings(); loadZonos();
   } catch (e) { setStatus(errorText(e), true); }
@@ -1983,6 +2055,7 @@ function renderVoices(list, select) {
   chooseVoice(ids.includes(keep) ? keep : ids.includes(saved) ? saved : ids.includes("lightblue/noa") ? "lightblue/noa" : ids[0]);
   onVoiceChange();
   if ($("dialogue").checked) refreshSpeakers();
+  renderPodcast();
   if (!$("compareBox").hidden) renderCompare();
 }
 // The voice box lists one engine's voices, so a voice from another engine has to go through here.
@@ -2021,7 +2094,7 @@ api("/engines/info").then(r => r.json()).then(d => { engineInfo = d; renderEngin
 
 function updateArabicHint() {
   $("stressMark").hidden = !selectedVoice().reads_stress || textEl.hidden;
-  $("arabicHint").hidden = ["auto", "chatterbox", "voxtream3", "harf", "pokka"].includes(selectedVoice().engine) || !/[ء-ي]/.test(textEl.value);
+  $("arabicHint").hidden = ["auto", "chatterbox", "voxtream3", "harf", "qwenarabic", "pokka"].includes(selectedVoice().engine) || !/[ء-ي]/.test(textEl.value);
 }
 
 function onVoiceChange() {
@@ -2107,7 +2180,7 @@ function previewVoice(v, button) {
   return playSample(t(v.arabic_first ? "previewTextArabic" : v.english_only ? "previewTextEnglish" : "previewText"), v.id, button, t("previewing", { name: voiceLabel(v) }));
 }
 // Reads a short text with one voice and plays it; the voice and dictionary play buttons use it.
-async function playSample(text, voiceId, button, status) {
+async function playSample(text, voiceId, button, status, settings = {}) {
   const again = previewButton === button && previewAudio && !previewAudio.paused;
   previewAudio?.pause();
   if (previewButton) showPreviewPlaying(previewButton, false);
@@ -2117,7 +2190,7 @@ async function playSample(text, voiceId, button, status) {
   button.disabled = true;
   setStatus(status, false, true);
   try {
-    const r = await postJSON("/tts", { text, voice: voiceId, format: "mp3", use_cache: true });
+    const r = await postJSON("/tts", { text, voice: voiceId, format: "mp3", use_cache: true, ...settings });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || t("serverError", { code: r.status }));
     previewAudio = new Audio(URL.createObjectURL(await r.blob()));
     previewButton = button;
@@ -2460,11 +2533,12 @@ async function readFrames(response, onFrame) {
 
 // Synthesizes text (with one voice, or per speaker in dialogue mode) into a library item.
 // With live=true each sentence plays as soon as it arrives. -> {meta, blob}
-async function generate(text, voice, { live, onProgress, dialogue = false, signal }) {
+const readSettings = () => ({ speed: +$("speed").value, normalize: $("normalize").checked, options: requestOptions(), sentence_pause: +$("sentencePause").value });
+// lines: a podcast's [{voice, text, speaker}], in place of text and voice.
+async function generate(text, voice, { live, onProgress, dialogue = false, signal, lines = null, title = "" }) {
   const fmtNow = format();
   const r = await postJSON("/tts/stream", {
-    text, format: fmtNow, voice: voice.id, speed: +$("speed").value, normalize: $("normalize").checked,
-    options: requestOptions(), sentence_pause: +$("sentencePause").value, use_cache: $("useCache").checked,
+    ...(lines ? { lines, title } : { text, voice: voice.id }), format: fmtNow, ...readSettings(), use_cache: $("useCache").checked,
     dialogue, speakers: dialogue ? { ...speakerVoices } : {}, word_timing: $("markWords").checked,
   }, "POST", signal);
   if (!r.ok) {
@@ -2477,7 +2551,7 @@ async function generate(text, voice, { live, onProgress, dialogue = false, signa
   const following = () => ctx && ctx === liveCtx && liveRead?.ctx === ctx;
   await readFrames(r, async (kind, payload) => {
     if (kind === "r") {
-      if (!ctx || ctx !== liveCtx) return;
+      if (!ctx || ctx !== liveCtx || lines) return;  // following along is on the Read page
       const data = json(payload);
       liveRead = { ctx, items: data.items.map(i => ({ ...i })), end: 0, done: false };
       renderReadalong(data);
@@ -2528,7 +2602,7 @@ async function generate(text, voice, { live, onProgress, dialogue = false, signa
 let busyNow = false;
 function setBusy(busy) {
   busyNow = busy;
-  $("speak").disabled = busy;
+  $("speak").disabled = $("podRun").disabled = busy;
   updateCompareRun();
 }
 
@@ -2536,12 +2610,14 @@ function setBusy(busy) {
 // the server stops after the sentence it is on, and what was read so far isn't saved.
 let speakAbort = null;
 function showStop(on) {
-  const label = $("speak").querySelector("span");
-  label.dataset.i18n = on ? "stopReading" : "speak";
-  label.textContent = t(label.dataset.i18n);
+  for (const [button, name] of [[$("speak"), "speak"], [$("podRun"), "podRun"]]) {  // either one stops it
+    const label = button.querySelector("span");
+    label.dataset.i18n = on ? "stopReading" : name;
+    label.textContent = t(label.dataset.i18n);
+    button.classList.toggle("stop", on);
+    if (on) button.disabled = false;
+  }
   $("speak").querySelector("kbd").hidden = on;
-  $("speak").classList.toggle("stop", on);
-  if (on) $("speak").disabled = false;
   updateCompareRun();
 }
 
@@ -2551,19 +2627,24 @@ async function speak() {
   if (!text) { setStatus(t("needText"), true); go("read"); textEl.focus(); return; }
   if (busyNow) return;
   if (text.length > MAX_READ) { readAsDocument(text); return; }
+  await readAloud([selectedVoice()], text, { dialogue: $("dialogue").checked });
+}
+// Reads a text or a podcast's lines, playing while the rest is made, into the library and the player.
+async function readAloud(readers, text, request) {
   setBusy(true);
   const signal = (speakAbort = new AbortController()).signal;
   showStop(true);
   const started = performance.now();
   let done = 0;
-  const cold = (await unloadedEngine(selectedVoice(), true))?.label;
+  let cold = null;
+  for (const voice of readers) cold = cold || (await unloadedEngine(voice, true))?.label;
   const tick = setInterval(() => {
     const s = ((performance.now() - started) / 1000).toFixed(1);
     setStatus(done ? t("liveProgress", { n: done, s }) : cold ? t("loadingEngine", { name: cold, s }) : t("generating", { s }), false, true);
   }, 100);
   try {
     signal.throwIfAborted();
-    const { meta, blob } = await generate(text, selectedVoice(), { live: true, onProgress: n => done = n, dialogue: $("dialogue").checked, signal });
+    const { meta, blob } = await generate(text, readers[0], { live: true, onProgress: n => done = n, signal, ...request });
     await refreshLibrary();
     await openItem(meta.id, { blob });  // already heard live; the player is for replay and download
     clearInterval(tick);
@@ -2583,7 +2664,218 @@ async function speak() {
 }
 $("speak").addEventListener("click", speak);
 // Ctrl+Enter starts a reading; it never stops one (too easy to press twice).
-document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !speakAbort) speak(); });
+document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !speakAbort) $("podLines").closest("section").hidden ? speak() : createPodcast(); });
+
+// ---------- Podcast ----------
+// pod is what's on the page: {name (of the saved one, or ""), count, speakers (five, those after count
+// unused), lines: [{speaker: number, text}]}. It's kept in the browser; Save keeps it on the server.
+const MAX_SPEAKERS = 5, MAX_PODCAST = 20000, POD_CHARS_A_SECOND = 13;
+let podcasts = {}, pod = null;
+const newPodcast = () => ({ name: "", count: 2, speakers: [], lines: [{ speaker: 0, text: "" }, { speaker: 1, text: "" }] });
+try { pod = JSON.parse(storage.get("kol-podcast")); } catch {}
+if (!pod?.speakers || !pod.lines) pod = newPodcast();
+const speakerName = i => pod.speakers[i]?.name.trim() || t("podSpeaker", { n: i + 1 });
+const podContent = () => ({ speakers: pod.speakers.slice(0, pod.count), lines: pod.lines });
+const keepPodcast = () => { storage.set("kol-podcast", JSON.stringify(pod)); renderPodInfo(); };
+// The server gives the fields back in its own order, so they're compared one by one.
+const podKey = p => JSON.stringify([p.speakers.map(s => [s.name, s.voice]), p.lines.map(l => [l.speaker, l.text])]);
+const podUnsaved = () => pod.name in podcasts ? podKey(podcasts[pod.name]) !== podKey(podContent()) : pod.lines.some(l => l.text.trim());
+
+function defaultSpeaker(i) {
+  const engine = ["bluev3", "lightblue"].find(e => voices.some(v => v.engine === e)) || voices[0].engine;
+  const own = voices.filter(v => v.engine === engine && v.builtin);
+  const first = ["daniel", "noa"].map(n => own.find(v => v.name === n)).filter(Boolean);
+  const list = [...new Set([...first, ...own, ...voices.filter(v => v.engine === engine)])];
+  return { name: "", voice: list[i % list.length].id };
+}
+const iconButton = (icon, title, onClick, extra = "") => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = `btn icon-btn ${extra}`; b.title = title; b.setAttribute("aria-label", title);
+  b.innerHTML = `<svg><use href="#${icon}"/></svg>`;
+  b.addEventListener("click", () => onClick(b));
+  return b;
+};
+function renderPodcast() {
+  if (!voices.length) return;
+  while (pod.speakers.length < MAX_SPEAKERS) pod.speakers.push(defaultSpeaker(pod.speakers.length));
+  const choose = $("podChoose");
+  choose.innerHTML = "";
+  choose.append(new Option(t("podNew"), ""));
+  for (const name of Object.keys(podcasts)) choose.append(new Option(name, name));
+  choose.value = pod.name in podcasts ? pod.name : "";
+  $("podDelete").hidden = !choose.value;
+  $("podCount").innerHTML = "";
+  for (let n = 1; n <= MAX_SPEAKERS; n++) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = n; b.setAttribute("aria-pressed", n === pod.count);
+    b.addEventListener("click", () => setSpeakerCount(n));
+    $("podCount").append(b);
+  }
+  $("podSpeakers").replaceChildren(...pod.speakers.slice(0, pod.count).map(speakerRow));
+  renderPodLines();
+}
+function setSpeakerCount(n) {
+  const orphans = pod.lines.filter(l => l.speaker >= n);
+  if (orphans.some(l => l.text.trim()) && !confirm(t("podFewer", { n: orphans.length, name: speakerName(n - 1) }))) return;
+  for (const line of orphans) line.speaker = n - 1;
+  pod.count = n;
+  keepPodcast();
+  renderPodcast();
+}
+function speakerRow(speaker, i) {
+  const li = document.createElement("li");
+  li.className = `pod-speaker who-${i}`;
+  const name = document.createElement("input"), engine = document.createElement("select"), voice = document.createElement("select");
+  name.type = "text"; name.maxLength = 40; name.dir = "auto"; name.value = speaker.name; name.placeholder = t("podSpeaker", { n: i + 1 });
+  name.setAttribute("aria-label", t("podName")); engine.setAttribute("aria-label", t("podEngine")); voice.setAttribute("aria-label", t("podVoice"));
+  name.addEventListener("input", () => {
+    speaker.name = name.value;
+    document.querySelectorAll(`#podLines option[value="${i}"]`).forEach(o => o.textContent = speakerName(i));
+    keepPodcast();
+  });
+  for (const e of engines()) engine.append(new Option(engineLabel(voices.find(v => v.engine === e)), e));
+  const fill = () => {
+    voice.innerHTML = "";
+    for (const v of voices.filter(v => v.engine === engine.value)) voice.append(new Option(voiceLabel(v), v.id));
+  };
+  const known = voices.find(v => v.id === speaker.voice);
+  engine.value = (known || voices.find(v => v.engine === speaker.voice.split("/")[0]) || voices[0]).engine;
+  fill();
+  if (!known) voice.append(new Option(speaker.voice, speaker.voice));  // a voice that was deleted: shown, not swapped silently
+  voice.value = speaker.voice;
+  const hear = iconButton("i-play", t("podHear"), b => {
+    const v = voices.find(v => v.id === speaker.voice);
+    if (v) previewVoice(v, b);
+  });
+  engine.addEventListener("change", () => {
+    const before = voices.find(v => v.id === speaker.voice)?.name;  // the same person, if that engine has them
+    fill();
+    speaker.voice = (voices.find(v => v.engine === engine.value && v.name === before) || voices.find(v => v.engine === engine.value)).id;
+    voice.value = speaker.voice;
+    keepPodcast();
+  });
+  voice.addEventListener("change", () => { speaker.voice = voice.value; keepPodcast(); });
+  li.append(name, engine, voice, hear);
+  return li;
+}
+function renderPodLines(focus = -1) {
+  const list = $("podLines");
+  list.replaceChildren(...pod.lines.map(lineRow));
+  list.querySelectorAll("textarea").forEach(fitLine);
+  if (focus >= 0) list.children[focus]?.querySelector("textarea").focus();
+  renderPodInfo();
+}
+const fitLine = el => { el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight + 2}px`; };
+function moveLine(line, by) {
+  const from = pod.lines.indexOf(line), to = from + by;
+  if (to < 0 || to >= pod.lines.length) return;
+  pod.lines.splice(to, 0, ...pod.lines.splice(from, 1));
+  keepPodcast();
+  renderPodLines();
+  $("podLines").children[to].querySelector(by < 0 ? ".up" : ".down").focus();
+}
+function lineRow(line, i) {
+  const li = document.createElement("li");
+  li.className = `pod-line who-${line.speaker}`;
+  const grip = document.createElement("span");
+  grip.className = "pod-grip"; grip.title = t("podDrag");
+  grip.innerHTML = '<svg><use href="#i-grip"/></svg>';
+  grip.addEventListener("pointerdown", () => li.draggable = true);  // only by the handle: the text stays selectable
+  grip.addEventListener("pointerup", () => li.draggable = false);
+  li.addEventListener("dragstart", e => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); li.classList.add("dragging"); });
+  li.addEventListener("dragend", () => {
+    li.draggable = false;
+    pod.lines = [...$("podLines").children].map(row => row.line);
+    keepPodcast();
+    renderPodLines();
+  });
+  li.line = line;
+  const who = document.createElement("select"), text = document.createElement("textarea"), tools = document.createElement("div");
+  who.setAttribute("aria-label", t("podSpeakers"));
+  for (let n = 0; n < pod.count; n++) who.append(new Option(speakerName(n), n));
+  who.value = line.speaker;
+  who.addEventListener("change", () => { line.speaker = +who.value; li.className = `pod-line who-${line.speaker}`; keepPodcast(); });
+  text.className = "box"; text.rows = 1; text.dir = "auto"; text.maxLength = MAX_READ; text.value = line.text; text.placeholder = t("podText");
+  text.setAttribute("aria-label", t("podText"));
+  text.addEventListener("input", () => { line.text = text.value; fitLine(text); keepPodcast(); });
+  const up = iconButton("i-chev", t("podUp"), () => moveLine(line, -1), "up"), down = iconButton("i-chev", t("podDown"), () => moveLine(line, 1), "down");
+  up.disabled = i === 0; down.disabled = i === pod.lines.length - 1;
+  tools.className = "pod-tools";
+  tools.append(
+    iconButton("i-play", t("podHearLine"), b => {
+      if (line.text.trim()) playSample(line.text.trim(), pod.speakers[line.speaker].voice, b, t("previewing", { name: speakerName(line.speaker) }), readSettings());
+    }), up, down,
+    iconButton("i-trash", t("podRemove"), () => { pod.lines.splice(pod.lines.indexOf(line), 1); keepPodcast(); renderPodLines(); }, "danger"));
+  li.append(grip, who, text, tools);
+  return li;
+}
+$("podLines").addEventListener("dragover", e => {
+  const moving = $("podLines").querySelector(".dragging");
+  if (!moving) return;
+  e.preventDefault();
+  const after = [...$("podLines").children].find(row => row !== moving && e.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2);
+  if ((after || null) !== moving.nextElementSibling) $("podLines").insertBefore(moving, after || null);
+});
+$("podLines").addEventListener("drop", e => e.preventDefault());
+function renderPodInfo() {
+  const spoken = pod.lines.filter(l => l.text.trim());
+  const seconds = spoken.reduce((s, l) => s + l.text.trim().length / POD_CHARS_A_SECOND + 0.5, 0) / +$("speed").value;
+  $("podInfo").textContent = spoken.length ? t(spoken.length === 1 ? "podInfoOne" : "podInfo", { n: spoken.length, time: clock(seconds) }) : "";
+}
+$("podAdd").addEventListener("click", () => {
+  const last = pod.lines.at(-1);
+  pod.lines.push({ speaker: last ? (last.speaker + 1) % pod.count : 0, text: "" });
+  keepPodcast();
+  renderPodLines(pod.lines.length - 1);
+});
+async function createPodcast() {
+  if (speakAbort) { speakAbort.abort(); return; }
+  if (busyNow) return;
+  const lines = pod.lines.filter(l => l.text.trim())
+    .map(l => ({ voice: pod.speakers[l.speaker].voice, text: l.text.trim(), speaker: speakerName(l.speaker) }));
+  if (!lines.length) { setStatus(t("podEmpty"), true); return; }
+  const now = lines.reduce((s, l) => s + l.text.length, 0);
+  if (now > MAX_PODCAST) { setStatus(t("podTooLong", { n: MAX_PODCAST.toLocaleString("en"), now: now.toLocaleString("en") }), true); return; }
+  previewAudio?.pause();
+  const readers = [...new Set(lines.map(l => l.voice))].map(id => voices.find(v => v.id === id)).filter(Boolean);
+  await readAloud(readers, "", { lines, title: pod.name });
+}
+$("podRun").addEventListener("click", createPodcast);
+function openPodcast(name) {
+  const saved = podcasts[name];
+  pod = saved ? { name, count: saved.speakers.length, ...JSON.parse(JSON.stringify(saved)) } : newPodcast();
+  keepPodcast();
+  renderPodcast();
+}
+$("podChoose").addEventListener("change", () => {
+  const name = $("podChoose").value;
+  if (podUnsaved() && !confirm(t("podDiscard"))) { renderPodcast(); return; }
+  openPodcast(name);
+});
+$("podSave").addEventListener("click", async () => {
+  const name = prompt(t("podNamePrompt"), pod.name)?.trim().slice(0, 60);
+  if (!name || (name !== pod.name && name in podcasts && !confirm(t("podReplace", { name })))) return;
+  try {
+    const r = await postJSON("/podcasts", { name, ...podContent() }, "PUT");
+    if (!r.ok) throw new Error(t("serverError", { code: r.status }));
+    podcasts = await r.json();
+    pod.name = name;
+    keepPodcast();
+    renderPodcast();
+    setStatus(t("podSaved", { name }));
+  } catch (e) { setStatus(errorText(e), true); }
+});
+$("podDelete").addEventListener("click", async () => {
+  if (!confirm(t("podDeleteConfirm", { name: pod.name }))) return;
+  try {
+    const r = await api(`/podcasts?name=${encodeURIComponent(pod.name)}`, { method: "DELETE" });
+    if (!r.ok) throw new Error(t("serverError", { code: r.status }));
+    podcasts = await r.json();
+    openPodcast("");
+  } catch (e) { setStatus(errorText(e), true); }
+});
+const loadPodcasts = () => api("/podcasts").then(r => r.json()).then(d => { podcasts = d; renderPodcast(); }).catch(() => {});
+loadPodcasts();
 
 // Compare: the same text read by the engines ticked in the box, one after another, each into
 // the library. The ticks are remembered.
@@ -2710,7 +3002,7 @@ function updateNow() {
     const n = meta.items.slice(0, idx + 1).filter(i => i.kind === "speech").length;
     $("nowTitle").textContent = item.kind === "pause" ? t("pauseNow") : t("sentenceOf", { i: n, n: speech.length });
   } else {
-    $("nowTitle").textContent = (meta.kind === "chapter" ? meta.title : meta.text || "").slice(0, 60);
+    $("nowTitle").textContent = (["chapter", "podcast"].includes(meta.kind) ? meta.title : meta.text || "").slice(0, 60);
   }
   $("nowTitle").dir = "auto";
   const gen = meta.generation_seconds ? t("madeIn", { a: meta.audio_seconds.toFixed(1), g: meta.generation_seconds.toFixed(1) })
@@ -2978,14 +3270,14 @@ function libRow(item, items, { key = null, group = [item], open = false, version
   const li = document.createElement("li");
   li.className = "lib-row" + (version ? " lib-version" : "");
   li.setAttribute("aria-current", item.id === current?.meta.id);
-  const kind = { dialogue: "kind.dialogue", chapter: "kind.chapter" }[item.kind];
+  const kind = { dialogue: "kind.dialogue", chapter: "kind.chapter", podcast: "kind.podcast" }[item.kind];
   li.innerHTML = `<input type="checkbox" class="lib-check"><button type="button" class="btn icon-btn play-sm"><svg><use href="#i-play"/></svg></button>
     <div class="grow"><div class="snippet" dir="auto"></div>
       <div class="sub">${kind ? `<span class="tag accent">${t(kind)}</span>` : ""}${escapeHtml(voiceText(item.voice))} · ${secs(item.audio_seconds || 0)} · ${t("sentenceCount", { n: item.sentences ?? 0 })} · ${item.created ? dateFmt.format(item.created * 1000) : ""}</div></div>
     <button type="button" class="btn icon-btn pin actions-wide" aria-pressed="${!!item.pinned}"><svg><use href="#i-pin"/></svg></button>
     <a class="btn icon-btn actions-wide"><svg><use href="#i-download"/></svg></a>
     <button type="button" class="btn icon-btn danger"><svg><use href="#i-trash"/></svg></button>`;
-  li.querySelector(".snippet").textContent = item.kind === "chapter" ? item.title : item.text;
+  li.querySelector(".snippet").textContent = ["chapter", "podcast"].includes(item.kind) ? item.title : item.text;
   if (group.length > 1) {
     const more = document.createElement("button");
     more.type = "button"; more.className = "lib-versions";

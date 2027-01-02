@@ -1316,6 +1316,12 @@ WORKER_OPTIONS["zonos3"] = [SEED]
 WORKER_OPTIONS["voxtream"] = [toggle("clean", True), SEED]  # clean: Sidon on the voice's recording
 WORKER_OPTIONS["voxtream3"] = [PHONEMES, toggle("clean", True), SEED]
 WORKER_OPTIONS["harf"] = [rng("steps", 16, 16, 64, 4), rng("guidance", 2.0, 0.0, 4.0, 0.1), SEED, toggle("denoise", True)]
+# The lists are also in workers/qwen_arabic_worker.py. Temperature: at 0.3 readings ran on, at 0.9 more words were wrong
+WORKER_OPTIONS["qwenarabic"] = [
+    choice("dialect", ["levantine", "palestinian", "lebanese", "syrian", "egyptian", "gulf", "saudi", "emirati", "yemeni",
+                       "maghrebi", "standard"], "levantine"),
+    choice("emotion", ["", "elation", "affection", "contentment", "surprise", "sadness", "anger", "awe"]),
+    rng("temperature", 0.6, 0.4, 1.0, 0.05), SEED]
 WORKER_OPTIONS["vibevoice7b"] = WORKER_OPTIONS["vibevoice"]
 WORKER_OPTIONS["breezefast"] = WORKER_OPTIONS["breeze"]
 
@@ -1333,7 +1339,7 @@ class RemoteEngine(OnDemand):
     ONE_LANGUAGE = {"f5"}  # two models, Hebrew and English: a sentence mixing them comes out wrong
     ENGLISH_ONLY = {"vibevoice", "vibevoice7b"}  # trained on English and Chinese, Hebrew is accented
     NO_HEBREW = {"ming", "breeze", "breezefast"}  # Hebrew text comes out as nonsense
-    ARABIC_FIRST = {"harf"}  # Levantine Arabic; English is fine, Hebrew often isn't
+    ARABIC_FIRST = {"harf", "qwenarabic"}  # Levantine Arabic; English is fine, Hebrew often isn't
     STRIPS_NIQQUD = {"voxtream3"}  # its phonemizer removes typed niqqud
     # QwenTTS-he ends a reading by itself after about 13 s, with or without the fast decode loop.
     # All 24 readings of up to 150 characters finished; at 170 the clone stopped early on both test texts.
@@ -1626,7 +1632,7 @@ ZONOS_URL = os.environ.get("ZONOS_URL", "")
 WORKERS = [
     # name, label, conda env, script (and its arguments), port offset from the server's port,
     # startup timeout (first run downloads/loads weights). Offsets keep each server instance's
-    # workers apart: server 8010 -> workers 8031 to 8046 (34 is Chatterbox on a Mac).
+    # workers apart: server 8010 -> workers 8031 to 8047 (34 is Chatterbox on a Mac).
     ("omnivoice", "OmniVoice", "omnivoice", "omnivoice_worker.py", 21, 600),
     ("higgs", "Higgs", "higgs", "higgs_worker.py", 22, 600),
     ("qwen", "QwenTTS-he", "qwentts", "qwen_worker.py", 23, 600),
@@ -1648,6 +1654,8 @@ WORKERS = [
     ("voxtream3", "VoXtream3", "voxtream3", "voxtream3_worker.py", 35, 900),
     # OmniVoice trained further on Levantine Arabic, in OmniVoice's env
     ("harf", "Replica Harf SY", "omnivoice", "harf_worker.py", 36, 900),
+    # Qwen3-TTS trained further on Arabic dialects and emotions, in QwenTTS-he's env; a 4.5 GB download
+    ("qwenarabic", "Qwen3-TTS Arabic", "qwentts", "qwen_arabic_worker.py", 37, 1200),
 ]
 # On a Mac with the 'mlx' env (requirements/mac/mlx.txt), Chatterbox, OmniVoice and Drama 3 run on
 # MLX (workers/mlx_worker.py) instead: 1.9 to 3.4 times as fast as PyTorch there, and Drama 3 at all.
@@ -1693,6 +1701,7 @@ WORKER_INFO = {
     "voxtream": {"sample_rate": 24000, "native_speed": False, "custom_voices": True, "builtin_voices": []},
     "voxtream3": {"sample_rate": 24000, "native_speed": True, "custom_voices": True, "builtin_voices": []},
     "harf": {"sample_rate": 24000, "native_speed": True, "custom_voices": True, "builtin_voices": ["female", "male"]},
+    "qwenarabic": {"sample_rate": 24000, "native_speed": False, "custom_voices": True, "builtin_voices": ["female", "male"]},
 }
 
 

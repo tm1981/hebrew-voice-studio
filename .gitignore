@@ -6,6 +6,7 @@ voices/
 outputs/
 api_key.txt
 presets.json
+podcasts.json
 settings.json
 pronunciations.json
 

@@ -1,4 +1,4 @@
-"""Fast greedy decoding for Qwen3-TTS (qwen-tts 0.1.1), batch 1, replacing talker.generate.
+"""Fast decoding for Qwen3-TTS (qwen-tts 0.1.1), batch 1, replacing talker.generate.
 
 The stock loop runs HF generate for the talker and, inside every 12 Hz frame, HF generate again
 for the code predictor's 15 residual codebooks: ~20 small forward passes a frame, each paying
@@ -11,14 +11,17 @@ The math is the model's own weights and ops (it matches HF to 2e-6 in fp32). In 
 differs slightly, so greedy codes can part ways at near-ties (deep codebooks often have exact
 bf16 ties), as they also do between HF's own code paths; Whisper hears the same words either way.
 
-Only what the worker uses is handled: batch 1, greedy talker and code predictor, no repetition
-penalty, non-streaming text (every frame adds tts_pad). Anything else falls back to the stock
-generate.
+Only what the workers use is handled: batch 1, non-streaming text (every frame adds tts_pad), and
+either greedy talker and code predictor without a repetition penalty, or (install(sampling=True),
+for the Arabic model) both sampled with a temperature, top-k 50 and a repetition penalty. Anything
+else falls back to the stock generate. A graph can't draw random numbers of its own, so sampling is
+argmax over logits plus Gumbel noise that is refilled before each frame.
 """
 import torch
 import torch.nn.functional as F
 
 BUCKETS = (256, 512, 1024, 2048, 4096)  # talker KV lengths a graph attends over
+TOP_K = 50  # when sampling
 
 
 def _rope(inv_freq, pos, dtype):
@@ -98,8 +101,9 @@ def _layer(layer, x, attend):
 
 
 class FastTalker:
-    def __init__(self, talker, max_len: int = 4096):
+    def __init__(self, talker, max_len: int = 4096, sampling: bool = False):
         self.talker = talker
+        self.sampling = sampling
         self.cp = talker.code_predictor
         cfg = talker.config
         p = next(talker.parameters())
@@ -131,8 +135,30 @@ class FastTalker:
         self.eos_bias = torch.zeros(cfg.vocab_size, device=self.device, dtype=torch.float32)
         self.codes = torch.zeros(1, self.groups, device=self.device, dtype=torch.long)
         self.no_mask = torch.zeros(1, 1, 1, device=self.device, dtype=self.dtype)
+        if sampling:
+            self.noise = torch.zeros(self.groups, cfg.vocab_size, device=self.device, dtype=torch.float32)
+            self.seen = torch.zeros(1, cfg.vocab_size, device=self.device, dtype=torch.bool)  # tokens already spoken
+            self.temperature, self.cp_temperature, self.penalty = (torch.ones((), device=self.device) for _ in range(3))
         self.graphs = {}
         self.pool = None
+
+    def _pick(self, logits, group, temperature=None):
+        """The next code of one codebook: the likeliest, or when sampling a draw among the top 50."""
+        if not self.sampling:
+            return logits.argmax(-1)
+        logits = logits.float()
+        logits = logits.masked_fill(logits < logits.topk(TOP_K, dim=-1).values[..., -1:], float("-inf"))
+        return (logits / temperature + self.noise[group, :logits.shape[-1]]).argmax(-1)
+
+    def _pick_token(self, logits):
+        """The talker's next token from (1, vocabulary) logits -> (1, 1)."""
+        if not self.sampling:
+            return logits.argmax(-1, keepdim=True)
+        logits = torch.where(self.seen, torch.where(logits > 0, logits / self.penalty, logits * self.penalty), logits)
+        return self._pick(logits, 0, self.temperature)[:, None]
+
+    def _new_noise(self):
+        self.noise.exponential_().log_().neg_()
 
     # ---- code predictor: 15 residual codebooks for one frame ----
     def _code_predictor(self, past_hidden, last_id_hidden):
@@ -150,7 +176,7 @@ class FastTalker:
         for layer in model.layers:
             x = _layer(layer, x, prefill)
         h = _norm(model.norm, x)[:, -1:]
-        codes = [cp.lm_head[0](h).argmax(-1)]
+        codes = [self._pick(cp.lm_head[0](h), 1, self.sampling and self.cp_temperature)]
         embeds = [model.codec_embedding[0](codes[-1])]
         for step in range(1, self.groups - 1):
             x = cp.small_to_mtp_projection(embeds[-1])
@@ -166,7 +192,7 @@ class FastTalker:
 
             for layer in model.layers:
                 x = _layer(layer, x, decode)
-            codes.append(cp.lm_head[step](_norm(model.norm, x)).argmax(-1))
+            codes.append(self._pick(cp.lm_head[step](_norm(model.norm, x)), step + 1, self.sampling and self.cp_temperature))
             embeds.append(model.codec_embedding[step](codes[-1]))
         return torch.cat(codes, dim=1), embeds
 
@@ -193,6 +219,8 @@ class FastTalker:
     def _frame(self, length):
         """One frame: residual codes for self.token, then the talker step producing the next token."""
         t = self.talker
+        if self.sampling:
+            self.seen.scatter_(1, self.token, True)
         last_id_hidden = t.get_input_embeddings()(self.token)
         rest, embeds = self._code_predictor(self.past_hidden, last_id_hidden)
         self.codes.copy_(torch.cat((self.token, rest), dim=1))
@@ -203,14 +231,15 @@ class FastTalker:
         hidden = self._talker_layers(x, *_rope_tables(cos, sin), length, mask)
         self.past_hidden.copy_(hidden)
         logits = t.codec_head(hidden[:, -1]).float() + self.suppress + self.eos_bias
-        self.token.copy_(logits.argmax(-1, keepdim=True))
+        self.token.copy_(self._pick_token(logits))
 
     def _graph(self, length):
         if length not in self.graphs:
             stream = torch.cuda.Stream()
             stream.wait_stream(torch.cuda.current_stream())
             # warm-up writes only the KV slot at self.pos, which the real frame rewrites
-            saved = [b.clone() for b in (self.past_hidden, self.token)]
+            state = (self.past_hidden, self.token, *((self.seen,) if self.sampling else ()))
+            saved = [b.clone() for b in state]
             with torch.cuda.stream(stream):
                 for _ in range(2):
                     self._frame(length)
@@ -219,7 +248,7 @@ class FastTalker:
             with torch.cuda.graph(graph, pool=self.pool):
                 self._frame(length)
             self.pool = graph.pool()
-            for b, s in zip((self.past_hidden, self.token), saved):
+            for b, s in zip(state, saved):
                 b.copy_(s)
             self.graphs[length] = graph
         return self.graphs[length]
@@ -236,6 +265,9 @@ class FastTalker:
     def generate(self, inputs_embeds, max_new_tokens, min_new_tokens=2):
         """inputs_embeds (1, T, H) -> codes (frames, 16) up to (not including) EOS."""
         t = self.talker
+        if self.sampling:
+            self.seen.zero_()
+            self._new_noise()
         prompt = inputs_embeds.shape[1]
         cos, sin = _rope(t.model.rotary_emb.inv_freq, torch.arange(prompt, device=self.device), self.dtype)
         hidden = self._talker_layers(inputs_embeds, *_rope_tables(cos, sin))
@@ -243,7 +275,7 @@ class FastTalker:
         logits = t.codec_head(hidden[:, -1]).float() + self.suppress
         if min_new_tokens > 0:
             logits[:, self.eos] = float("-inf")
-        self.token.copy_(logits.argmax(-1, keepdim=True))
+        self.token.copy_(self._pick_token(logits))
         frames = []
         for step in range(1, max_new_tokens):  # token `step - 1` is in self.token
             if self.token.item() == self.eos:
@@ -252,7 +284,10 @@ class FastTalker:
             self.pos.fill_(pos)
             self.eos_bias[self.eos] = float("-inf") if step < min_new_tokens else 0.0
             length = next(b for b in BUCKETS if b > pos)
-            self._graph(length).replay()
+            graph = self._graph(length)
+            if self.sampling:
+                self._new_noise()
+            graph.replay()
             frames.append(self.codes.clone())
         return torch.cat(frames) if frames else torch.zeros(0, self.groups, dtype=torch.long, device=self.device)
 
@@ -262,18 +297,20 @@ class _Result:
         self.hidden_states = hidden_states
 
 
-def install(model, max_len: int = 4096):
+def install(model, max_len: int = 4096, sampling: bool = False):
     """Route model.talker.generate (called by Qwen3TTSForConditionalGeneration.generate) through
     FastTalker when the request is one it handles."""
     talker = model.talker
-    fast = FastTalker(talker, max_len)
+    fast = FastTalker(talker, max_len, sampling)
     stock = talker.generate
 
     def generate(inputs_embeds=None, attention_mask=None, trailing_text_hidden=None, tts_pad_embed=None, **kw):
         handled = (
             inputs_embeds is not None and inputs_embeds.shape[0] == 1
-            and not kw.get("do_sample") and not kw.get("subtalker_dosample")
-            and kw.get("repetition_penalty", 1.0) == 1.0
+            and bool(kw.get("do_sample")) == bool(kw.get("subtalker_dosample")) == sampling
+            and (kw.get("top_k") == kw.get("subtalker_top_k") == TOP_K
+                 and kw.get("top_p", 1.0) == kw.get("subtalker_top_p", 1.0) == 1.0
+                 if sampling else kw.get("repetition_penalty", 1.0) == 1.0)
             and trailing_text_hidden is not None and trailing_text_hidden.shape[1] == 1
             and inputs_embeds.shape[1] + kw.get("max_new_tokens", 2048) <= fast.max_len
         )
@@ -282,6 +319,10 @@ def install(model, max_len: int = 4096):
                          trailing_text_hidden=trailing_text_hidden, tts_pad_embed=tts_pad_embed, **kw)
         # non-streaming mode: trailing text is just tts_pad, which every frame adds
         fast.pad_embed.copy_(trailing_text_hidden[:, :1])
+        if sampling:
+            fast.temperature.fill_(kw.get("temperature", 1.0))
+            fast.cp_temperature.fill_(kw.get("subtalker_temperature", 1.0))
+            fast.penalty.fill_(kw.get("repetition_penalty", 1.0))
         codes = fast.generate(inputs_embeds, kw.get("max_new_tokens", 2048), kw.get("min_new_tokens", 2))
         # The shape Qwen3TTSForConditionalGeneration.generate reads: per step (hidden_states, codec_ids),
         # codec_ids None for the prefill step; it keeps codes up to the first EOS.

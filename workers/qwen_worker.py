@@ -43,6 +43,7 @@ GENERATE = dict(
 class QwenBackend:
     native_speed = False
     custom_voices = True
+    cache_suffix = ".qwen.pt"
 
     def __init__(self):
         self.voices: dict = {}
@@ -77,7 +78,7 @@ class QwenBackend:
         return self.tts.create_voice_clone_prompt(ref_audio=path, x_vector_only_mode=True)
 
     def add_voice(self, name: str, path: Path):
-        cache = path.with_suffix(".qwen.pt")
+        cache = path.with_suffix(self.cache_suffix)
         if cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
             from qwen_tts.inference.qwen3_tts_model import VoiceClonePromptItem
 

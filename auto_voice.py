@@ -16,7 +16,7 @@ SAME = "same"  # English goes on in the engine of the sentence before it, so the
 
 # First: the default. The Arabic ones are those tested with Arabic.
 HEBREW_FIRST = ["bluev3", "lightblue"]
-ARABIC_ENGINES = ["pokka", "harf", "chatterbox", "voxtream3"]
+ARABIC_ENGINES = ["pokka", "harf", "qwenarabic", "chatterbox", "voxtream3"]
 # What "female" and "male" are in engines that have no built-in voices of those names
 BUILTIN = {"female": {"bluev3": "noa", "lightblue": "noa"}, "male": {"bluev3": "daniel", "lightblue": "daniel"}}
 
